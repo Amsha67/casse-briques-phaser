@@ -1,34 +1,16 @@
 "use strict";
 
-/*
- * Casse-cadeaux de Noël : un casse-briques en Phaser 3, pour les enfants.
- *
- * L'histoire : Pirouette, le lutin du Père Noël, a raté son sort d'emballage.
- * Les cadeaux flottent au plafond ! Il faut les toucher avec la boule magique
- * pour qu'ils retombent sous le sapin. 3 petits niveaux, 3 bonus, et Pirouette
- * qui passe en courant (le toucher fait tomber un bonus).
- *
- * La scène dessine toutes ses images elle-même (aucun fichier à charger) et
- * s'adapte à la taille du jeu : on peut donc l'ajouter telle quelle dans un
- * autre jeu Phaser (voir le README, partie « Intégrer le mini-jeu »).
- */
-
 const NOEL_POLICE = "Georgia, 'Times New Roman', serif";
-
 const PAPIERS = [
-    { papier: "#c62f3a", motif: "#d9454f", ruban: "#f4c95d" }, // rouge, ruban or
-    { papier: "#1f7a4d", motif: "#288c5a", ruban: "#f6efe0" }, // vert, ruban crème
-    { papier: "#f4c95d", motif: "#f8d97f", ruban: "#c62f3a" }, // or, ruban rouge
-    { papier: "#f6efe0", motif: "#e9dfc8", ruban: "#1f7a4d" }, // crème, ruban vert
+    { papier: "#c62f3a", motif: "#d9454f", ruban: "#f4c95d" },
+    { papier: "#1f7a4d", motif: "#288c5a", ruban: "#f6efe0" },
+    { papier: "#f4c95d", motif: "#f8d97f", ruban: "#c62f3a" },
+    { papier: "#f6efe0", motif: "#e9dfc8", ruban: "#1f7a4d" },
 ];
-// Le gros cadeau violet : il faut le toucher deux fois
 const PAPIER_GROS = { papier: "#5b2a86", motif: "#6d3a99", ruban: "#f4c95d" };
 
 const NOMS_PAR_DEFAUT = ["Léa", "Papy", "Tom", "Mamie", "Hugo", "Maman",
     "Papa", "Zoé", "Noah", "Tata", "Lucas", "Jade", "Tonton", "Inès", "Le chat"];
-
-// Les niveaux : c = cadeau, G = gros cadeau (2 coups), p = cadeau piégé,
-// m = Grignotin (un cadeau grognon déguisé, 3 coups), . = vide
 const NIVEAUX = [
     {
         nom: "Le salon",
@@ -58,7 +40,6 @@ const NIVEAUX = [
 ];
 const TOTAL_CADEAUX = NIVEAUX.reduce((n, niv) =>
     n + niv.grille.join("").replace(/\./g, "").length, 0);
-
 const HISTOIRE_DEBUT = [
     "Coucou ! Moi, c'est Pirouette, le lutin du Père Noël.",
     "J'ai voulu emballer les cadeaux avec ma magie… mais mon sort a raté : ils flottent au plafond !",
@@ -67,21 +48,16 @@ const HISTOIRE_DEBUT = [
 ];
 const HISTOIRE_GAGNE = "Tous les cadeaux sont sous le sapin ! Merci, tu as sauvé Noël !";
 const HISTOIRE_PERDU = "Oh non, plus de boules… Ce n'est pas grave, tu feras mieux la prochaine fois !";
-
 const BONUS = {
     etoile: { annonce: "Grand sucre d'orge !", couleur: "#f4c95d" },
     flocon: { annonce: "Boule ralentie !", couleur: "#9fd8ff" },
     coeur: { annonce: "Une boule en plus !", couleur: "#ff8a8a" },
-    charbon: { annonce: "Oups, du charbon !", couleur: "#b8b8c4" }, // tombe des cadeaux piégés
+    charbon: { annonce: "Oups, du charbon !", couleur: "#b8b8c4" },
 };
 const TIRAGE_BONUS = ["etoile", "etoile", "flocon", "flocon", "coeur"];
-const CHANCE_BONUS = 0.2; // un cadeau sur cinq lâche un bonus
+const CHANCE_BONUS = 0.2;
 const VIES_MAX = 5;
-
 const COULEURS_AMPOULES = [0xff4b4b, 0xffd166, 0x5ee08a, 0x6cc4ff];
-
-// Petits outils de dessin ---------------------------------------------------
-
 function rectArrondi(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -92,7 +68,6 @@ function rectArrondi(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 
-// Crée une image en la dessinant sur un canvas (une seule fois par clé).
 function textureCanvas(scene, cle, w, h, dessiner) {
     if (!scene.textures.exists(cle)) {
         const tex = scene.textures.createCanvas(cle, w, h);
@@ -101,15 +76,12 @@ function textureCanvas(scene, cle, w, h, dessiner) {
     }
     return cle;
 }
-
 function couleurHex(texte) {
     return Phaser.Display.Color.HexStringToColor(texte).color;
 }
-
 function nomCourt(nom) {
     return nom.length > 10 ? nom.slice(0, 9) + "…" : nom;
 }
-
 function halo(ctx, w, couleur) {
     const g = ctx.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
     g.addColorStop(0, couleur);
@@ -118,10 +90,6 @@ function halo(ctx, w, couleur) {
     ctx.fillRect(0, 0, w, w);
 }
 
-// Pirouette, dessiné tourné vers la droite (36 × 48 unités).
-// Options : yeuxFermes (pour cligner), boucheFermee (pour parler),
-//           partie : "corps" ou "tete" pour ne dessiner qu'un morceau
-//           (dans les bulles, la tête bouge seule quand il parle)
 function dessinerLutin(ctx, w, options = {}) {
     const u = w / 36;
     const P = (x, y) => [x * u, y * u];
@@ -130,7 +98,6 @@ function dessinerLutin(ctx, w, options = {}) {
     ctx.lineCap = "round";
     ctx.lineWidth = Math.max(1, 0.9 * u);
     ctx.strokeStyle = trait;
-
     const forme = (dessin, remplissage, contour = true) => {
         ctx.beginPath();
         dessin();
@@ -140,12 +107,9 @@ function dessinerLutin(ctx, w, options = {}) {
     };
     const rond = (x, y, r) => ctx.arc(x * u, y * u, r * u, 0, Math.PI * 2);
     const ovale = (x, y, rx, ry, a = 0) => ctx.ellipse(x * u, y * u, rx * u, ry * u, a, 0, Math.PI * 2);
-
     const avecCorps = options.partie !== "tete";
     const avecTete = options.partie !== "corps";
-
     if (avecCorps) {
-        // Jambes : collants rayés rouge et blanc
         for (const x0 of [14, 19]) {
             ctx.save();
             ctx.beginPath();
@@ -158,7 +122,6 @@ function dessinerLutin(ctx, w, options = {}) {
             ctx.restore();
             ctx.strokeRect(x0 * u, 39 * u, 3 * u, 5.5 * u);
         }
-        // Chaussures recourbées, avec un grelot au bout
         for (const x0 of [13.5, 18.5]) {
             forme(() => {
                 ctx.moveTo(...P(x0, 44));
@@ -170,14 +133,10 @@ function dessinerLutin(ctx, w, options = {}) {
             }, "#7a4424");
             forme(() => rond(x0 + 9, 41.3, 0.95), "#f4c95d");
         }
-
-        // Bras (derrière la tunique) et mains
         forme(() => ovale(11.2, 33.2, 2.2, 4.2, 0.45), "#24804f");
         forme(() => ovale(24.8, 33.2, 2.2, 4.2, -0.45), "#24804f");
         forme(() => rond(9.4, 36.4, 1.7), "#f5cfa6");
         forme(() => rond(26.6, 36.4, 1.7), "#f5cfa6");
-
-        // Tunique verte à pointes
         forme(() => {
             ctx.moveTo(...P(13.5, 30));
             ctx.lineTo(...P(22.5, 30));
@@ -193,11 +152,9 @@ function dessinerLutin(ctx, w, options = {}) {
         ctx.lineTo(...P(15.5, 38));
         ctx.lineTo(...P(13, 38));
         ctx.fill();
-        // Ceinture, boucle et bouton
         forme(() => ctx.rect(11.6 * u, 35 * u, 12.8 * u, 2 * u), "#3a2418");
         forme(() => ctx.rect(16.7 * u, 34.6 * u, 2.6 * u, 2.8 * u), "#f4c95d");
         forme(() => rond(18, 32.4, 0.8), "#f4c95d");
-        // Col rouge en pointes
         forme(() => {
             ctx.moveTo(...P(12.4, 29.4));
             ctx.lineTo(...P(23.6, 29.4));
@@ -209,9 +166,7 @@ function dessinerLutin(ctx, w, options = {}) {
             ctx.closePath();
         }, "#d33a45");
     }
-
     if (avecTete) {
-        // Oreilles pointues
         forme(() => {
             ctx.moveTo(...P(11, 19.5));
             ctx.quadraticCurveTo(...P(5, 16.5), ...P(3.2, 14.6));
@@ -230,10 +185,7 @@ function dessinerLutin(ctx, w, options = {}) {
         ctx.quadraticCurveTo(...P(29, 18.5), ...P(30.4, 17.2));
         ctx.stroke();
         ctx.strokeStyle = trait;
-
-        // Tête
         forme(() => rond(18, 22, 8.8), "#f5cfa6");
-        // Mèche de cheveux roux sous le bonnet
         forme(() => {
             ctx.moveTo(...P(10.6, 15.5));
             ctx.lineTo(...P(12.4, 18.6));
@@ -244,8 +196,6 @@ function dessinerLutin(ctx, w, options = {}) {
             ctx.lineTo(...P(19.2, 15.6));
             ctx.closePath();
         }, "#c9682f");
-
-        // Yeux
         if (options.yeuxFermes) {
             ctx.lineWidth = Math.max(1, 1.1 * u);
             for (const x of [14.8, 21.4]) {
@@ -264,7 +214,6 @@ function dessinerLutin(ctx, w, options = {}) {
                 ctx.fill();
             }
         }
-        // Sourcils
         ctx.strokeStyle = "#8a4a22";
         for (const [x, debut, fin] of [[14.8, 1.2, 1.75], [21.4, 1.25, 1.8]]) {
             ctx.beginPath();
@@ -272,7 +221,6 @@ function dessinerLutin(ctx, w, options = {}) {
             ctx.stroke();
         }
         ctx.strokeStyle = trait;
-        // Joues roses et taches de rousseur
         ctx.fillStyle = "rgba(240, 110, 110, 0.45)";
         ctx.beginPath();
         ovale(12.4, 25.3, 1.9, 1.3);
@@ -285,9 +233,7 @@ function dessinerLutin(ctx, w, options = {}) {
             rond(x, y, 0.32);
         }
         ctx.fill();
-        // Nez
         forme(() => rond(18.6, 24.6, 1.25), "#efb48e");
-        // Bouche
         if (options.boucheFermee) {
             ctx.lineWidth = Math.max(1, 1 * u);
             ctx.beginPath();
@@ -305,8 +251,6 @@ function dessinerLutin(ctx, w, options = {}) {
             ovale(18.3, 28.3, 1.3, 0.75);
             ctx.fill();
         }
-
-        // Bonnet rouge qui retombe en arrière, avec un grelot doré
         forme(() => {
             ctx.moveTo(...P(26.2, 13));
             ctx.quadraticCurveTo(...P(25.6, 2.4), ...P(16.4, 2.3));
@@ -340,11 +284,6 @@ function dessinerLutin(ctx, w, options = {}) {
         ctx.fill();
     }
 }
-
-// Les sons ---------------------------------------------------------------------
-// Tous fabriqués avec Web Audio (aucun fichier). Ils passent par le son de Phaser,
-// donc le volume et la coupure du jeu principal s'appliquent aussi.
-
 class SonsNoel {
     constructor(scene) {
         const gestionnaire = scene.sound;
@@ -354,27 +293,21 @@ class SonsNoel {
         this.sortie = this.ctx.createGain();
         this.sortie.gain.value = 0.35;
         this.sortie.connect(gestionnaire.destination || this.ctx.destination);
-        // Une seconde de bruit blanc, pour les « pouf »
         const longueur = this.ctx.sampleRate;
         this.bruitBlanc = this.ctx.createBuffer(1, longueur, this.ctx.sampleRate);
         const donnees = this.bruitBlanc.getChannelData(0);
         for (let i = 0; i < longueur; i++) donnees[i] = Math.random() * 2 - 1;
     }
-
     static lirePreference() {
         try { return localStorage.getItem("casse-noel-son") !== "non"; } catch (e) { return true; }
     }
-
     basculer() {
         this.actif = !this.actif;
-        try { localStorage.setItem("casse-noel-son", this.actif ? "oui" : "non"); } catch (e) { /* rien */ }
+        try { localStorage.setItem("casse-noel-son", this.actif ? "oui" : "non"); } catch (e) { }
     }
-
-    // Le navigateur n'autorise le son qu'après un premier clic
     pret() {
         return this.actif && this.ctx && this.ctx.state === "running";
     }
-
     note(freq, debut, duree, { type = "sine", volume = 0.3, glisse = null } = {}) {
         const t = this.ctx.currentTime + debut;
         const osc = this.ctx.createOscillator();
@@ -389,7 +322,6 @@ class SonsNoel {
         osc.start(t);
         osc.stop(t + duree + 0.02);
     }
-
     bruit(debut, duree, { volume = 0.3, de = 2000, a = 400 } = {}) {
         const t = this.ctx.currentTime + debut;
         const source = this.ctx.createBufferSource();
@@ -405,25 +337,19 @@ class SonsNoel {
         source.start(t);
         source.stop(t + duree + 0.02);
     }
-
     arpege(notes, ecart, duree, options) {
         notes.forEach((f, i) => this.note(f, i * ecart, duree, options));
     }
-
-    // Grelot : la boule touche le sucre d'orge
     grelot(debut = 0) {
         if (!this.pret()) return;
         this.note(1568, debut, 0.25, { volume: 0.25 });
         this.note(2350, debut, 0.18, { volume: 0.12 });
         this.note(3136, debut + 0.01, 0.12, { type: "triangle", volume: 0.06 });
     }
-
     lancer() {
         if (!this.pret()) return;
         this.note(880, 0, 0.14, { volume: 0.2, glisse: 1320 });
     }
-
-    // Chaque cadeau joue la note suivante : une petite mélodie qui monte
     cadeau(numero) {
         if (!this.pret()) return;
         const gamme = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760];
@@ -433,47 +359,38 @@ class SonsNoel {
         this.bruit(0, 0.08, { volume: 0.08, de: 3000, a: 800 });
     }
 
-    // Gros cadeau : on arrache l'emballage
     emballage() {
         if (!this.pret()) return;
         this.bruit(0, 0.12, { volume: 0.2, de: 5000, a: 1500 });
         this.note(330, 0, 0.12, { type: "square", volume: 0.08, glisse: 260 });
     }
-
     pouf() {
         if (!this.pret()) return;
         this.bruit(0, 0.35, { volume: 0.4, de: 900, a: 150 });
         this.note(220, 0, 0.3, { volume: 0.15, glisse: 110 });
     }
-
-    // « Wah wah wah » : on a attrapé du charbon
     charbon() {
         if (!this.pret()) return;
         this.note(392, 0, 0.18, { type: "square", volume: 0.1 });
         this.note(330, 0.18, 0.18, { type: "square", volume: 0.1 });
         this.note(262, 0.36, 0.32, { type: "square", volume: 0.1, glisse: 220 });
     }
-
     bonus() {
         if (!this.pret()) return;
         this.arpege([784, 988, 1175, 1568], 0.06, 0.18, { type: "triangle", volume: 0.25 });
         this.note(2093, 0.24, 0.25, { volume: 0.12 });
     }
-
     perdre() {
         if (!this.pret()) return;
         this.note(523, 0, 0.22, { volume: 0.25 });
         this.note(440, 0.15, 0.22, { volume: 0.25 });
         this.note(349, 0.3, 0.45, { volume: 0.25, glisse: 262 });
     }
-
     hihi() {
         if (!this.pret()) return;
         this.note(1200, 0, 0.08, { type: "square", volume: 0.06, glisse: 1600 });
         this.note(1300, 0.11, 0.08, { type: "square", volume: 0.06, glisse: 1750 });
     }
-
-    // Le Grignotin grogne (une note grave qui tremble)
     grrr() {
         if (!this.pret()) return;
         const t = this.ctx.currentTime;
@@ -499,43 +416,35 @@ class SonsNoel {
         osc.stop(t + 0.6);
         tremblement.stop(t + 0.6);
     }
-
     aie() {
         if (!this.pret()) return;
         this.note(900, 0, 0.16, { type: "square", volume: 0.08, glisse: 500 });
     }
-
     calme() {
         if (!this.pret()) return;
         this.arpege([659, 784, 1047], 0.08, 0.22, { type: "triangle", volume: 0.25 });
     }
-
     ptou() {
         if (!this.pret()) return;
         this.bruit(0, 0.08, { volume: 0.18, de: 2000, a: 500 });
         this.note(300, 0, 0.09, { volume: 0.15, glisse: 150 });
     }
 
-    // Petit bip de Pirouette quand il parle
     blip() {
         if (!this.pret()) return;
         this.note(620 + Math.random() * 160, 0, 0.045, { type: "triangle", volume: 0.06 });
     }
-
-    // Une étoile qui s'allume (de plus en plus aigu)
     etoile(rang) {
         if (!this.pret()) return;
         const f = [1047, 1319, 1568][rang] || 1568;
         this.note(f, 0, 0.35, { volume: 0.3 });
         this.note(f * 2, 0, 0.2, { type: "triangle", volume: 0.08 });
     }
-
     niveau() {
         if (!this.pret()) return;
         this.arpege([523, 659, 784, 1047], 0.12, 0.25, { type: "triangle", volume: 0.25 });
         [523, 659, 784].forEach((f) => this.note(f, 0.5, 0.6, { type: "triangle", volume: 0.15 }));
     }
-
     victoire() {
         if (!this.pret()) return;
         this.arpege([523, 659, 784, 1047, 784, 1047], 0.12, 0.25, { type: "triangle", volume: 0.25 });
@@ -543,24 +452,14 @@ class SonsNoel {
         [0.8, 0.95, 1.1, 1.25].forEach((d) => this.grelot(d));
     }
 }
-
-// La scène --------------------------------------------------------------------
-
 class CasseNoelScene extends Phaser.Scene {
     constructor() {
-        // Physique propre à la scène : pas de gravité, même si le jeu
-        // principal (un jeu de plateforme) en a une.
         super({
             key: "casse-noel",
             physics: { default: "arcade", arcade: { gravity: { x: 0, y: 0 }, debug: false } },
         });
     }
 
-    // Options reçues au lancement (toutes facultatives) :
-    //   retour   : clé de la scène à reprendre à la fin (le jeu des toits)
-    //   noms     : textes des étiquettes des cadeaux
-    //   vies     : nombre de boules au départ (3 par défaut)
-    //   histoire : false pour ne pas afficher les bulles de Pirouette
     init(donnees = {}) {
         this.donnees = donnees;
         this.retour = donnees.retour || null;
@@ -569,15 +468,12 @@ class CasseNoelScene extends Phaser.Scene {
         this.histoire = donnees.histoire !== false;
         this.introVue = donnees.introVue === true;
     }
-
     create() {
         const { width: W, height: H } = this.scale;
         this.W = W;
         this.H = H;
-        // Facteur d'échelle : tout est pensé pour 800 × 450 puis agrandi.
         this.k = Math.min(W / 800, H / 450);
-
-        this.etat = "histoire"; // histoire → attente → jeu → transition → … → fini
+        this.etat = "histoire";
         this.niveau = 1;
         this.ouverts = 0;
         this.indexNom = 0;
@@ -588,9 +484,8 @@ class CasseNoelScene extends Phaser.Scene {
         this.fond = null;
         this.minuteurTaille = null;
         this.minuteurFlocon = null;
-        this.etoiles = []; // étoiles gagnées à chaque niveau (1 à 3)
+        this.etoiles = [];
         this.sons = new SonsNoel(this);
-
         this.creerDecor();
         this.creerTexturesPerso();
         this.creerTextureCharbon();
@@ -600,26 +495,20 @@ class CasseNoelScene extends Phaser.Scene {
         this.creerCommandes();
         this.construireNiveau();
         this.programmerLutin();
-
         if (this.histoire && !this.introVue) {
             this.raconter(HISTOIRE_DEBUT, () => this.preparerBoule(true));
         } else {
             this.preparerBoule(true);
         }
     }
-
-    // Décors : un par niveau (salon, sapin, toit), braises, neige, guirlande
-
     creerDecor() {
         const { W, H, k } = this;
-
         this.clesDecor = {
             salon: textureCanvas(this, `noel-decor-salon-${W}x${H}`, W, H, (ctx) => this.dessinerSalon(ctx)),
             sapin: textureCanvas(this, `noel-decor-sapin-${W}x${H}`, W, H, (ctx) => this.dessinerSapin(ctx)),
             toit: textureCanvas(this, `noel-decor-toit-${W}x${H}`, W, H, (ctx) => this.dessinerToit(ctx)),
         };
 
-        // Petites images partagées
         const tEtincelle = Math.round(10 * k);
         this.cleEtincelle = textureCanvas(this, `noel-etincelle-${tEtincelle}`, tEtincelle, tEtincelle,
             (ctx, w) => halo(ctx, w, "rgba(255, 255, 255, 1)"));
@@ -629,7 +518,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.fillRect(0, 0, w, h);
         });
 
-        // Braises qui montent du feu (dedans) et neige qui tombe (dehors)
         this.braises = this.add.particles(0, H + 4, this.cleEtincelle, {
             x: { min: 0, max: W },
             speedY: { min: -70 * k, max: -25 * k },
@@ -651,11 +539,8 @@ class CasseNoelScene extends Phaser.Scene {
             frequency: 70,
             emitting: false,
         }).setDepth(1);
-
         this.creerGuirlande();
     }
-
-    // Papier peint commun au salon et au sapin
     dessinerMur(ctx, haut, bas) {
         const { W, H, k } = this;
         const mur = ctx.createLinearGradient(0, 0, 0, H);
@@ -679,8 +564,6 @@ class CasseNoelScene extends Phaser.Scene {
             }
         }
     }
-
-    // Lueur chaude en bas et coins assombris
     finirDecor(ctx, lueur, voile) {
         const { W, H, k } = this;
         if (lueur) {
@@ -691,7 +574,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.fillStyle = feu;
             ctx.fillRect(0, 0, W, H);
         }
-        // Un voile sombre pour que les cadeaux restent bien lisibles
         ctx.fillStyle = `rgba(8, 3, 6, ${voile})`;
         ctx.fillRect(0, 0, W, H);
         const coins = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.75);
@@ -700,12 +582,9 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.fillStyle = coins;
         ctx.fillRect(0, 0, W, H);
     }
-
-    // Niveau 1 : le salon, avec deux fenêtres enneigées et la cheminée
     dessinerSalon(ctx) {
         const { W, H, k } = this;
         this.dessinerMur(ctx, "#2a0d17", "#13060b");
-
         const fenetre = (x, y, w, h) => {
             ctx.fillStyle = "#3a1f14";
             ctx.fillRect(x - 7 * k, y - 7 * k, w + 14 * k, h + 14 * k);
@@ -735,8 +614,6 @@ class CasseNoelScene extends Phaser.Scene {
         };
         fenetre(W * 0.05, H * 0.42, W * 0.14, H * 0.32);
         fenetre(W * 0.81, H * 0.42, W * 0.14, H * 0.32);
-
-        // Cheminée en briques
         const fx = W * 0.34, fw = W * 0.32, fy = H * 0.79;
         ctx.fillStyle = "#4a2219";
         ctx.fillRect(fx, fy, fw, H - fy);
@@ -771,7 +648,6 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.fillStyle = feu;
         ctx.fillRect(ox, oy - ow * 0.2, ow, H);
         ctx.restore();
-        // Tablette et chaussettes
         ctx.fillStyle = "#2e140c";
         ctx.fillRect(fx - 12 * k, fy - 8 * k, fw + 24 * k, 12 * k);
         ["#c62f3a", "#1f7a4d", "#c62f3a"].forEach((couleur, i) => {
@@ -784,15 +660,11 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.fillStyle = "#fbf6ea";
             ctx.fillRect(x - 8 * k, y, 16 * k, 7 * k);
         });
-
         this.finirDecor(ctx, 0.45, 0.12);
     }
-
-    // Niveau 2 : un grand sapin illuminé derrière les cadeaux
     dessinerSapin(ctx) {
         const { W, H, k } = this;
         this.dessinerMur(ctx, "#0f2a1f", "#06120c");
-
         const cx = W / 2, haut = H * 0.1, bas = H * 0.86, demi = W * 0.27;
         const hauteur = bas - haut;
         for (let i = 3; i >= 0; i--) {
@@ -813,8 +685,6 @@ class CasseNoelScene extends Phaser.Scene {
         }
         ctx.fillStyle = "#4a2a1a";
         ctx.fillRect(cx - 18 * k, bas, 36 * k, H - bas);
-
-        // Lumières et boules accrochées dans le sapin
         const dansLeSapin = () => {
             const y = haut + 25 * k + Math.random() * (hauteur - 30 * k);
             const largeur = demi * ((y - haut) / hauteur) * 0.85;
@@ -841,7 +711,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.arc(x - 1.6 * k, y - 1.6 * k, 1.4 * k, 0, Math.PI * 2);
             ctx.fill();
         }
-        // Étoile au sommet
         const lueurEtoile = ctx.createRadialGradient(cx, haut, 0, cx, haut, 50 * k);
         lueurEtoile.addColorStop(0, "rgba(255, 220, 120, 0.6)");
         lueurEtoile.addColorStop(1, "rgba(255, 220, 120, 0)");
@@ -856,7 +725,6 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.closePath();
         ctx.fillStyle = "#f4c95d";
         ctx.fill();
-        // Paquets au pied du sapin
         [[-150, "#c62f3a"], [-95, "#f4c95d"], [70, "#1f7a4d"], [125, "#c62f3a"]].forEach(([dx, couleur]) => {
             const x = cx + dx * k, w = 42 * k, h = 30 * k, y = H - h - 4 * k;
             ctx.fillStyle = couleur;
@@ -864,11 +732,8 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
             ctx.fillRect(x + w / 2 - 3 * k, y, 6 * k, h);
         });
-
         this.finirDecor(ctx, 0.3, 0.3);
     }
-
-    // Niveau 3 : la nuit sur les toits, avec la hotte du Père Noël
     dessinerToit(ctx) {
         const { W, H, k } = this;
         const ciel = ctx.createLinearGradient(0, 0, 0, H);
@@ -883,7 +748,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.arc(Math.random() * W, Math.random() * H * 0.75, (0.5 + Math.random()) * k, 0, Math.PI * 2);
             ctx.fill();
         }
-        // Lune
         const lx = W * 0.1, ly = H * 0.5;
         const lueur = ctx.createRadialGradient(lx, ly, 0, lx, ly, 100 * k);
         lueur.addColorStop(0, "rgba(246, 239, 224, 0.3)");
@@ -900,7 +764,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.arc(lx + dx * k, ly + dy * k, r * k, 0, Math.PI * 2);
             ctx.fill();
         });
-        // Maisons au loin, toits enneigés et fenêtres allumées
         const sol = H * 0.93;
         for (let x = -20 * k; x < W;) {
             const w = (90 + Math.random() * 60) * k;
@@ -930,7 +793,6 @@ class CasseNoelScene extends Phaser.Scene {
             }
             x += w + (10 + Math.random() * 30) * k;
         }
-        // La hotte du Père Noël, posée sur le toit
         const hx = W * 0.88, hy = H * 0.84;
         [["#c62f3a", -26], ["#f4c95d", -6], ["#1f7a4d", 14]].forEach(([couleur, dx]) => {
             ctx.fillStyle = couleur;
@@ -954,7 +816,6 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.moveTo(hx - 30 * k, hy - 34 * k);
         ctx.quadraticCurveTo(hx, hy - 28 * k, hx + 30 * k, hy - 34 * k);
         ctx.stroke();
-        // Neige au premier plan
         ctx.fillStyle = "#e9f1ff";
         ctx.beginPath();
         ctx.moveTo(0, H);
@@ -963,11 +824,8 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.lineTo(W, H);
         ctx.closePath();
         ctx.fill();
-
         this.finirDecor(ctx, 0, 0.18);
     }
-
-    // Change le décor en fondu au début de chaque niveau
     majDecor() {
         const def = NIVEAUX[this.niveau - 1];
         const cle = this.clesDecor[def.decor];
@@ -990,7 +848,6 @@ class CasseNoelScene extends Phaser.Scene {
             this.braises.start();
         }
     }
-
     creerGuirlande() {
         const { W, k } = this;
         const espacement = W / 5;
@@ -1000,16 +857,13 @@ class CasseNoelScene extends Phaser.Scene {
             const t = (((x % espacement) + espacement) % espacement) / espacement;
             return 5 * k + 4 * creux * t * (1 - t);
         };
-
         const cle = textureCanvas(this, `noel-guirlande-${W}x${hauteur}`, W, hauteur, (ctx) => {
-            // Corde de sapin
             ctx.strokeStyle = "#173d27";
             ctx.lineWidth = 7 * k;
             ctx.lineCap = "round";
             ctx.beginPath();
             for (let x = 0; x <= W; x += 2) ctx[x === 0 ? "moveTo" : "lineTo"](x, yCorde(x));
             ctx.stroke();
-            // Aiguilles
             const verts = ["#2f6b43", "#3f8a55", "#24563a", "#4c9a62"];
             ctx.lineWidth = 1.4 * k;
             for (let x = 0; x <= W; x += 2.5 * k) {
@@ -1024,7 +878,6 @@ class CasseNoelScene extends Phaser.Scene {
                     ctx.stroke();
                 }
             }
-            // Nœuds rouges aux points d'accroche
             for (let x = 0; x <= W + 1; x += espacement) {
                 ctx.fillStyle = "#c62f3a";
                 for (const s of [-1, 1]) {
@@ -1039,8 +892,6 @@ class CasseNoelScene extends Phaser.Scene {
             }
         });
         this.add.image(0, 0, cle).setOrigin(0).setDepth(2);
-
-        // Ampoules qui clignotent
         const aw = Math.round(8 * k), ah = Math.round(12 * k);
         const cleAmpoule = textureCanvas(this, `noel-ampoule-${aw}x${ah}`, aw, ah, (ctx, w, h) => {
             ctx.fillStyle = "#ffffff";
@@ -1072,16 +923,11 @@ class CasseNoelScene extends Phaser.Scene {
             });
         }
     }
-
-    // Images de Pirouette et des bonus ------------------------------------
-
     creerTexturesPerso() {
         const { k } = this;
         const lw = Math.round(45 * k), lh = Math.round(60 * k);
         this.cleLutin = textureCanvas(this, `noel-lutin-v2-${lw}x${lh}`, lw, lh, (ctx, w) => dessinerLutin(ctx, w));
         const pw = Math.round(108 * k), ph = Math.round(144 * k);
-        // Portrait des bulles : le corps, et la tête en 3 versions
-        // (normale, yeux fermés pour cligner, bouche fermée pour parler)
         this.cleCorpsPortrait = textureCanvas(this, `noel-lutin-v3-corps-${pw}x${ph}`, pw, ph,
             (ctx, w) => dessinerLutin(ctx, w, { partie: "corps" }));
         this.clesPortrait = {
@@ -1092,7 +938,6 @@ class CasseNoelScene extends Phaser.Scene {
             bouche: textureCanvas(this, `noel-lutin-v3-tete-bouche-${pw}x${ph}`, pw, ph,
                 (ctx, w) => dessinerLutin(ctx, w, { partie: "tete", boucheFermee: true })),
         };
-
         const t = Math.round(34 * k);
         const c = t / 2;
         this.clesBonus = {
@@ -1123,7 +968,6 @@ class CasseNoelScene extends Phaser.Scene {
                     ctx.beginPath();
                     ctx.moveTo(c, c);
                     ctx.lineTo(c + dx * r, c + dy * r);
-                    // petites branches
                     const bx = c + dx * r * 0.6, by = c + dy * r * 0.6, b = r * 0.3;
                     for (const s of [-1, 1]) {
                         const a2 = a + s * 0.7;
@@ -1149,8 +993,6 @@ class CasseNoelScene extends Phaser.Scene {
             }),
         };
     }
-
-    // Étoiles de fin de niveau : pleine (dorée) et vide
     creerTexturesEtoiles() {
         const t = Math.round(48 * this.k), c = t / 2;
         const chemin = (ctx) => {
@@ -1184,13 +1026,11 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.stroke();
         });
     }
-
-    // Le morceau de charbon qui tombe des cadeaux piégés
     creerTextureCharbon() {
         const k = this.k;
         const t = Math.round(30 * k), c = t / 2;
         this.clesBonus.charbon = textureCanvas(this, `noel-charbon-${t}`, t, t, (ctx) => {
-            halo(ctx, t, "rgba(210, 210, 225, 0.55)"); // pour le voir sur les fonds sombres
+            halo(ctx, t, "rgba(210, 210, 225, 0.55)");
             const points = [[-0.36, -0.1], [-0.18, -0.36], [0.16, -0.32], [0.38, -0.06],
                 [0.3, 0.28], [-0.04, 0.38], [-0.32, 0.24]];
             ctx.beginPath();
@@ -1201,7 +1041,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.strokeStyle = "#0e0e10";
             ctx.lineWidth = Math.max(1, 1.2 * k);
             ctx.stroke();
-            // Facettes plus claires
             ctx.fillStyle = "#4a4a54";
             ctx.beginPath();
             ctx.moveTo(c - 0.18 * t, c - 0.36 * t);
@@ -1215,9 +1054,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.fillRect(c + 0.16 * t, c + 0.1 * t, 1.5 * k, 1.5 * k);
         });
     }
-
-    // Les cadeaux (les briques), niveau par niveau --------------------------
-
     construireNiveau() {
         const { W, k } = this;
         const def = NIVEAUX[this.niveau - 1];
@@ -1227,7 +1063,6 @@ class CasseNoelScene extends Phaser.Scene {
         const h = Math.round(38 * k);
         const xRuban = Math.round(w * 0.76);
         const largeurEtiquette = xRuban - 26 * k;
-
         const cles = PAPIERS.map((c, n) =>
             textureCanvas(this, `noel-cadeau-${n}-${w}x${h}`, w, h, (ctx) =>
                 this.dessinerCadeau(ctx, w, h, c, xRuban, largeurEtiquette)));
@@ -1237,17 +1072,14 @@ class CasseNoelScene extends Phaser.Scene {
             this.dessinerGrignotin(ctx, w, h));
         this.largeurCadeau = w;
         this.margeCadeaux = marge;
-        // Le Grignotin réveillé se promène juste sous la dernière rangée
         this.yGrignotin = 74 * k + def.grille.length * (h + ecart) + h / 2 + 6 * k;
         this.grignotins = [];
-
         this.majDecor();
         this.cadeaux.clear(true, true);
         this.ouvertsNiveau = 0;
         this.boulesPerduesNiveau = 0;
         this.totalNiveau = 0;
         this.vitesse = (290 + 25 * (this.niveau - 1)) * k;
-
         def.grille.forEach((texteLigne, ligne) => {
             [...texteLigne].forEach((car, col) => {
                 if (car === ".") return;
@@ -1255,7 +1087,6 @@ class CasseNoelScene extends Phaser.Scene {
                 const y = 74 * k + ligne * (h + ecart) + h / 2;
                 const couleur = (col + ligne * 2) % PAPIERS.length;
                 const gros = car === "G";
-
                 const cadeau = this.cadeaux.create(x, y, gros ? cleGros : cles[couleur]).setDepth(3);
                 cadeau.couleur = couleur;
                 cadeau.cleDessous = cles[couleur];
@@ -1275,8 +1106,6 @@ class CasseNoelScene extends Phaser.Scene {
                     }).setOrigin(0.5).setDepth(4).setVisible(!gros);
                 this.totalNiveau += 1;
                 if (cadeau.piege) this.fairegigoter(cadeau);
-
-                // Les cadeaux tombent en place au début
                 this.tweens.add({
                     targets: [cadeau, cadeau.etiquette],
                     y: { from: y - 18 * k, to: y },
@@ -1289,8 +1118,6 @@ class CasseNoelScene extends Phaser.Scene {
         });
         this.majHud();
     }
-
-    // Le Grignotin réveillé : un cadeau grognon avec des yeux et une grande bouche
     dessinerGrignotin(ctx, w, h) {
         const k = this.k;
         rectArrondi(ctx, 1, 1, w - 2, h - 2, 4 * k);
@@ -1307,7 +1134,6 @@ class CasseNoelScene extends Phaser.Scene {
                 ctx.fill();
             }
         }
-        // Bouche ouverte, dents et langue
         const bx = w * 0.14, bw = w * 0.72, by = h * 0.46, bh = h * 0.42;
         rectArrondi(ctx, bx, by, bw, bh, 5 * k);
         ctx.fillStyle = "#2a0508";
@@ -1332,7 +1158,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.lineTo(bx + i * dent, by + bh * 0.62);
             ctx.fill();
         }
-        // Relief
         const relief = ctx.createLinearGradient(0, 0, 0, h);
         relief.addColorStop(0, "rgba(255, 255, 255, 0.2)");
         relief.addColorStop(0.5, "rgba(255, 255, 255, 0)");
@@ -1340,7 +1165,6 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.fillStyle = relief;
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
-        // Yeux fâchés (mais pas trop)
         const r = h * 0.15, ey = h * 0.24;
         for (const ex of [w * 0.38, w * 0.62]) {
             ctx.fillStyle = "#ffffff";
@@ -1366,8 +1190,6 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.lineWidth = 1;
         ctx.stroke();
     }
-
-    // Un cadeau piégé gigote de temps en temps : c'est l'indice pour le repérer
     fairegigoter(cadeau) {
         const k = this.k;
         const evenement = this.time.addEvent({
@@ -1388,8 +1210,6 @@ class CasseNoelScene extends Phaser.Scene {
             },
         });
     }
-
-    // largeurEtiquette = 0 : pas d'étiquette, une étoile dorée à la place
     dessinerCadeau(ctx, w, h, c, xRuban, largeurEtiquette) {
         const k = this.k;
         rectArrondi(ctx, 1, 1, w - 2, h - 2, 4 * k);
@@ -1397,7 +1217,6 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.fill();
         ctx.save();
         ctx.clip();
-        // Papier à pois
         ctx.fillStyle = c.motif;
         const pas = 10 * k;
         for (let y = pas / 2, ligne = 0; y < h; y += pas, ligne++) {
@@ -1407,11 +1226,9 @@ class CasseNoelScene extends Phaser.Scene {
                 ctx.fill();
             }
         }
-        // Rubans
         ctx.fillStyle = c.ruban;
         ctx.fillRect(xRuban - 5 * k, 0, 10 * k, h);
         ctx.fillRect(0, h / 2 - 4 * k, w, 8 * k);
-        // Relief
         const relief = ctx.createLinearGradient(0, 0, 0, h);
         relief.addColorStop(0, "rgba(255, 255, 255, 0.22)");
         relief.addColorStop(0.5, "rgba(255, 255, 255, 0)");
@@ -1423,9 +1240,7 @@ class CasseNoelScene extends Phaser.Scene {
         ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
         ctx.lineWidth = 1;
         ctx.stroke();
-
         if (largeurEtiquette > 0) {
-            // Nœud
             ctx.fillStyle = c.ruban;
             ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
             for (const s of [-1, 1]) {
@@ -1438,7 +1253,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.arc(xRuban, h / 2, 3.5 * k, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
-            // Étiquette (le nom est écrit par-dessus)
             const eh = 18 * k;
             rectArrondi(ctx, 8 * k, h / 2 - eh / 2, largeurEtiquette, eh, 3 * k);
             ctx.fillStyle = "#fbf6ea";
@@ -1446,7 +1260,6 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.strokeStyle = "rgba(60, 30, 20, 0.35)";
             ctx.stroke();
         } else {
-            // Gros cadeau : une grande étoile dorée au milieu
             ctx.beginPath();
             for (let i = 0; i < 10; i++) {
                 const r = i % 2 ? h * 0.18 : h * 0.42;
@@ -1460,12 +1273,8 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.stroke();
         }
     }
-
-    // Le sucre d'orge (la raquette), la boule (la balle), bonus et lutins ---
-
     creerJoueur() {
         const { W, H, k } = this;
-
         const sw = Math.round(120 * k), sh = Math.round(16 * k);
         const cleSucre = textureCanvas(this, `noel-sucre-${sw}x${sh}`, sw, sh, (ctx, w, h) => {
             rectArrondi(ctx, 1, 1, w - 2, h - 2, (h - 2) / 2);
@@ -1497,8 +1306,6 @@ class CasseNoelScene extends Phaser.Scene {
         });
         this.sucre = this.physics.add.image(W / 2, H - 34 * k, cleSucre).setDepth(5);
         this.sucre.setImmovable(true).setCollideWorldBounds(true);
-
-        // Boule de sapin : le cercle physique est sous l'attache dorée
         this.rayon = Math.round(9 * k);
         const r = this.rayon;
         const bw = 2 * r + 6, bh = 2 * r + Math.round(10 * k);
@@ -1528,12 +1335,10 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.ellipse(cx - r * 0.38, cy - r * 0.38, r * 0.28, r * 0.17, -0.7, 0, Math.PI * 2);
             ctx.fill();
         });
-        this.decalageBoule = cy - bh / 2; // écart entre le centre de l'image et celui du cercle
+        this.decalageBoule = cy - bh / 2;
         this.boule = this.physics.add.image(W / 2, H / 2, this.cleBoule).setDepth(5).setVisible(false);
         this.boule.body.setCircle(r, cx - r, cy - r);
         this.boule.setCollideWorldBounds(true).setBounce(1);
-
-        // Traînée d'étincelles derrière la boule
         this.trainee = this.add.particles(0, 0, this.cleEtincelle, {
             follow: this.boule,
             lifespan: 350,
@@ -1544,22 +1349,16 @@ class CasseNoelScene extends Phaser.Scene {
             frequency: 30,
             emitting: false,
         }).setDepth(4);
-
-        // Murs : gauche, droite et haut (sous la guirlande), pas de mur en bas
         this.physics.world.setBounds(0, 22 * k, W, H);
         this.physics.world.setBoundsCollision(true, true, true, false);
-
         this.cadeaux = this.physics.add.staticGroup();
         this.bonus = this.physics.add.group();
         this.lutins = this.physics.add.group();
-
         this.physics.add.collider(this.boule, this.sucre, this.toucherSucre, null, this);
         this.physics.add.collider(this.boule, this.cadeaux, this.toucherCadeau, null, this);
         this.physics.add.overlap(this.sucre, this.bonus, (sucre, bonus) => this.attraperBonus(bonus));
         this.physics.add.overlap(this.boule, this.lutins, (boule, lutin) => this.toucherLutin(lutin));
     }
-
-    // Affichage : niveau, compteur, boules restantes, consignes --------------
 
     creerHud() {
         const { W, H, k } = this;
@@ -1576,7 +1375,6 @@ class CasseNoelScene extends Phaser.Scene {
         this.texteCadeaux = this.add.text(W / 2, 40 * k, "", style(16)).setOrigin(0.5).setDepth(6);
         this.iconesVies = [];
         this.majVies();
-
         this.titre = this.add.text(W / 2, H * 0.66, "", style(30, "#f4c95d")).setOrigin(0.5).setDepth(6);
         this.consigne = this.add.text(W / 2, H * 0.75, "", style(16)).setOrigin(0.5).setDepth(6);
         this.tweens.add({
@@ -1584,7 +1382,6 @@ class CasseNoelScene extends Phaser.Scene {
             duration: 800, yoyo: true, repeat: -1, ease: "Sine.easeInOut",
         });
     }
-
     majHud(pulse = false) {
         const def = NIVEAUX[this.niveau - 1];
         this.texteNiveau.setText(`Niveau ${this.niveau} / ${NIVEAUX.length} · ${def.nom}`);
@@ -1593,7 +1390,6 @@ class CasseNoelScene extends Phaser.Scene {
             this.tweens.add({ targets: this.texteCadeaux, scale: { from: 1.15, to: 1 }, duration: 180 });
         }
     }
-
     majVies() {
         const { W, k } = this;
         this.iconesVies.forEach((icone) => icone.destroy());
@@ -1604,13 +1400,10 @@ class CasseNoelScene extends Phaser.Scene {
         }
     }
 
-    // Commandes : souris (ou doigt) en priorité, clavier en secours -------
-
     creerCommandes() {
         this.touches = this.input.keyboard.createCursorKeys();
         this.touchesQD = this.input.keyboard.addKeys("Q,D");
         this.cibleX = null;
-
         this.input.on("pointermove", (p) => { this.cibleX = p.x; });
         this.input.on("pointerdown", (p) => {
             this.cibleX = p.x;
@@ -1622,12 +1415,9 @@ class CasseNoelScene extends Phaser.Scene {
             if (this.retour && this.etat !== "fini") this.revenir();
         });
 
-        // Pas de curseur par-dessus le jeu : on voit le sucre d'orge
         this.input.setDefaultCursor("none");
         this.events.once("shutdown", () => this.input.setDefaultCursor("default"));
     }
-
-    // Bouton en haut à droite (ou touche M) pour couper le son
     creerBoutonSon() {
         const { W, k } = this;
         const t = Math.round(30 * k);
@@ -1673,33 +1463,25 @@ class CasseNoelScene extends Phaser.Scene {
         this.boutonSon = this.add.image(W - 22 * k, 40 * k, this.sons.actif ? this.clesSon.on : this.clesSon.off)
             .setDepth(6).setInteractive({ useHandCursor: true });
         this.boutonSon.on("pointerdown", (pointeur, x, y, evenement) => {
-            evenement.stopPropagation(); // ne lance pas la boule
+            evenement.stopPropagation();
             this.basculerSon();
         });
         this.input.keyboard.on("keydown-M", () => this.basculerSon());
     }
-
     basculerSon() {
         this.sons.basculer();
         this.boutonSon.setTexture(this.sons.actif ? this.clesSon.on : this.clesSon.off);
         this.sons.grelot();
     }
-
     actionPrincipale() {
         if (this.etat === "histoire") this.avancerHistoire();
         else if (this.etat === "attente") this.lancer();
         else if (this.etat === "fini" && this.peutContinuer) this.revenir();
     }
-
-    // L'histoire : Pirouette parle dans une bulle ---------------------------
-
-    // Dessine Pirouette et sa bulle ; renvoie les objets créés et le texte
     creerBulle(profondeur) {
         const { W, H, k } = this;
         const bx = W * 0.28, by = H * 0.5, bw = W * 0.64, bh = 120 * k;
-
-        // Corps et tête dans un même groupe ; la tête tourne autour du cou
-        const cou = 29.5 / 48; // hauteur du cou dans le dessin (0 = haut, 1 = bas)
+        const cou = 29.5 / 48;
         const corps = this.add.image(0, 0, this.cleCorpsPortrait);
         const yCou = (cou - 0.5) * corps.height;
         const portrait = this.add.image(0, yCou, this.clesPortrait.normal).setOrigin(0.5, cou);
@@ -1719,7 +1501,6 @@ class CasseNoelScene extends Phaser.Scene {
             },
         });
         this.tweens.add({ targets: groupe, x: { from: W * 0.15 - 50 * k, to: W * 0.15 }, alpha: { from: 0, to: 1 }, duration: 300 });
-
         const g = this.add.graphics().setDepth(profondeur);
         g.fillStyle(0xfbf6ea, 1);
         g.fillRoundedRect(bx, by, bw, bh, 16 * k);
@@ -1739,23 +1520,19 @@ class CasseNoelScene extends Phaser.Scene {
             fontFamily: NOEL_POLICE, fontSize: `${Math.round(19 * k)}px`, color: "#3a1d14",
             wordWrap: { width: bw - 40 * k }, lineSpacing: 4 * k, resolution: 2,
         }).setDepth(profondeur);
-
         return { objets: [groupe, g, nom, texte], texte, bx, by, bw, bh };
     }
-
     raconter(lignes, ensuite) {
         this.etat = "histoire";
         this.titre.setVisible(false);
         this.consigne.setVisible(false);
         const { W, H, k } = this;
-
         const voile = this.add.rectangle(0, 0, W, H, 0x0b0408, 0.5).setOrigin(0).setDepth(20);
         const bulle = this.creerBulle(21);
         const suite = this.add.text(bulle.bx + bulle.bw - 18 * k, bulle.by + bulle.bh - 10 * k, "clique ▶", {
             fontFamily: NOEL_POLICE, fontSize: `${Math.round(13 * k)}px`, color: "#8a5a3c", resolution: 2,
         }).setOrigin(1, 1).setDepth(21);
         this.tweens.add({ targets: suite, alpha: { from: 1, to: 0.3 }, duration: 600, yoyo: true, repeat: -1 });
-
         this.dialogue = {
             lignes, index: 0, ensuite,
             texte: bulle.texte,
@@ -1763,8 +1540,6 @@ class CasseNoelScene extends Phaser.Scene {
         };
         this.afficherLigne();
     }
-
-    // Écrit la ligne lettre par lettre
     afficherLigne() {
         const d = this.dialogue;
         const ligne = d.texte.getWrappedText(d.lignes[d.index]).join("\n");
@@ -1790,8 +1565,6 @@ class CasseNoelScene extends Phaser.Scene {
             },
         });
     }
-
-    // Pendant qu'il parle, seule la tête bouge ; elle se remet droite ensuite
     parler(oui) {
         const tete = this.portrait;
         if (!tete || !tete.active || this.parle === oui) return;
@@ -1806,15 +1579,12 @@ class CasseNoelScene extends Phaser.Scene {
             })
             : this.tweens.add({ targets: tete, angle: 0, y: tete.yRepos, duration: 200, ease: "Sine.easeOut" });
     }
-
     bougerBouche(etat) {
         const p = this.portrait;
         if (!p || !p.active || p.bouche === etat) return;
         p.bouche = etat;
         if (p.texture.key !== this.clesPortrait.yeux) p.setTexture(this.clesPortrait[etat]);
     }
-
-    // Un clic : finit la phrase en cours, puis passe à la suivante
     avancerHistoire() {
         const d = this.dialogue;
         if (!d) return;
@@ -1836,13 +1606,9 @@ class CasseNoelScene extends Phaser.Scene {
         this.dialogue = null;
         d.ensuite();
     }
-
-    // Déroulement de la partie ----------------------------------------------
-
     vitesseActuelle() {
         return this.vitesse * (this.ralenti ? 0.65 : 1);
     }
-
     preparerBoule(debut) {
         this.etat = "attente";
         this.boule.body.enable = false;
@@ -1855,7 +1621,6 @@ class CasseNoelScene extends Phaser.Scene {
             ? "Clique pour lancer la boule"
             : `${reste} · clique pour relancer`).setVisible(true);
     }
-
     lancer() {
         this.etat = "jeu";
         this.titre.setVisible(false);
@@ -1868,9 +1633,7 @@ class CasseNoelScene extends Phaser.Scene {
         this.trainee.start();
         this.sons.lancer();
     }
-
     toucherSucre(boule, sucre) {
-        // Plus la boule touche loin du centre, plus elle part en biais
         const decalage = Phaser.Math.Clamp((boule.x - sucre.x) / (sucre.displayWidth / 2), -1, 1);
         const angle = Phaser.Math.DegToRad(-90 + decalage * 60);
         const v = this.vitesseActuelle();
@@ -1885,7 +1648,6 @@ class CasseNoelScene extends Phaser.Scene {
             this.toucherGrignotin(cadeau);
             return;
         }
-        // Gros cadeau : le premier coup enlève l'emballage violet
         if (cadeau.solidite > 1) {
             cadeau.solidite -= 1;
             cadeau.setTexture(cadeau.cleDessous);
@@ -1898,19 +1660,14 @@ class CasseNoelScene extends Phaser.Scene {
         }
         this.ouvrirCadeau(cadeau, false);
     }
-
-    // Le cadeau est ouvert : il retombe sous le sapin.
-    // bonusSur = true : il lâche forcément un bonus (Grignotin calmé)
     ouvrirCadeau(cadeau, bonusSur) {
         cadeau.disableBody(false, false);
         this.ouverts += 1;
         this.ouvertsNiveau += 1;
         this.vitesse += 3 * this.k;
         this.majHud(true);
-
         this.tweens.killTweensOf([cadeau, cadeau.etiquette]);
         if (cadeau.piege) {
-            // Cadeau piégé : un nuage de fumée et un morceau de charbon
             this.eclat(cadeau.x, cadeau.y, this.cleEtincelle, [0x55555f, 0x8a8a94, 0x2a2a2e], 26, 0.7);
             this.annonce(cadeau.x, cadeau.y, "Pouf !", "#b8b8c4");
             this.sons.pouf();
@@ -1922,7 +1679,6 @@ class CasseNoelScene extends Phaser.Scene {
             this.sons.cadeau(this.ouvertsNiveau);
             if (bonusSur || Math.random() < CHANCE_BONUS) this.lacherBonus(cadeau.x, cadeau.y);
         }
-        // Le cadeau retombe sous le sapin
         this.tweens.add({
             targets: [cadeau, cadeau.etiquette],
             y: this.H + 40 * this.k,
@@ -1936,11 +1692,8 @@ class CasseNoelScene extends Phaser.Scene {
                 cadeau.destroy();
             },
         });
-
         if (this.ouvertsNiveau === this.totalNiveau) this.finirNiveau();
     }
-
-    // Le Grignotin : 1er coup il se réveille, 2e il a mal, 3e il est calmé
     toucherGrignotin(m) {
         const k = this.k;
         m.solidite -= 1;
@@ -1955,14 +1708,11 @@ class CasseNoelScene extends Phaser.Scene {
             this.sons.grrr();
             this.eclat(m.x, m.y, this.cleEtincelle, [0x8e1b2c, 0xff6b6b, 0xffffff], 14, 0.8);
             this.cameras.main.shake(120, 0.004);
-            // Il saute sous les autres cadeaux
             this.tweens.add({
                 targets: m, y: this.yGrignotin, duration: 550, ease: "Bounce.easeOut",
                 onUpdate: () => m.refreshBody(),
             });
-            // Il mâchouille tout le temps…
             this.tweens.add({ targets: m, scaleY: { from: 1, to: 0.85 }, duration: 220, yoyo: true, repeat: -1 });
-            // … et crache du charbon de temps en temps
             m.crachat = this.time.addEvent({
                 delay: 3200, loop: true, callback: () => this.cracherCharbon(m),
             });
@@ -1976,7 +1726,6 @@ class CasseNoelScene extends Phaser.Scene {
             m.vitesseMarche *= 1.3;
             return;
         }
-        // Calmé : il redevient un vrai cadeau, et lâche un bonus pour te remercier
         m.crachat.remove();
         this.tweens.killTweensOf(m);
         m.setScale(1).setTexture(m.cleDessous);
@@ -1984,15 +1733,12 @@ class CasseNoelScene extends Phaser.Scene {
         this.sons.calme();
         this.ouvrirCadeau(m, true);
     }
-
     cracherCharbon(m) {
         if (this.etat !== "jeu" || !m.active || !m.body.enable) return;
         this.lacherBonus(m.x, m.y + m.displayHeight / 2, "charbon");
         this.annonce(m.x, m.y - 6 * this.k, "Ptou !", "#b8b8c4");
         this.sons.ptou();
     }
-
-    // Étoiles du niveau : 3 sans perdre de boule, 2 avec une boule perdue, sinon 1
     finirNiveau() {
         this.etoiles.push(3 - Math.min(2, this.boulesPerduesNiveau));
         if (this.niveau >= NIVEAUX.length) {
@@ -2005,7 +1751,6 @@ class CasseNoelScene extends Phaser.Scene {
         this.trainee.stop();
         this.nettoyerEffets();
         const { W, H } = this;
-
         const bravo = this.add.text(W / 2, H * 0.45, "Bravo !", this.style(44, "#f4c95d")).setOrigin(0.5).setDepth(12);
         const detail = this.add.text(W / 2, H * 0.56, `Niveau ${this.niveau} réussi`, this.style(18)).setOrigin(0.5).setDepth(12);
         [bravo, detail].forEach((t, i) => this.tweens.add({
@@ -2017,7 +1762,6 @@ class CasseNoelScene extends Phaser.Scene {
         this.sons.niveau();
         const etoiles = this.afficherEtoiles(W / 2, H * 0.67, [this.etoiles[this.etoiles.length - 1]],
             44 * this.k, 12, 600);
-
         this.time.delayedCall(2700, () => {
             bravo.destroy();
             detail.destroy();
@@ -2029,9 +1773,6 @@ class CasseNoelScene extends Phaser.Scene {
             else this.preparerBoule(true);
         });
     }
-
-    // Affiche des rangées de 3 étoiles (une par niveau) qui s'allument une à une.
-    // groupes : nombre d'étoiles de chaque niveau, ou null pour un niveau pas joué
     afficherEtoiles(x, y, groupes, taille, profondeur, delai) {
         const objets = [];
         const pas = taille * 1.1, ecartGroupe = taille * 0.9;
@@ -2065,7 +1806,6 @@ class CasseNoelScene extends Phaser.Scene {
         });
         return objets;
     }
-
     perdreBoule() {
         this.vies -= 1;
         this.trainee.stop();
@@ -2074,20 +1814,15 @@ class CasseNoelScene extends Phaser.Scene {
         this.majVies();
         this.boulesPerduesNiveau += 1;
         this.sons.perdre();
-
         if (this.vies <= 0) this.terminer(false);
         else this.preparerBoule(false);
     }
-
-    // Bonus : un cadeau sur cinq (et Pirouette) en lâche un ---------------
-
     lacherBonus(x, y, type = Phaser.Utils.Array.GetRandom(TIRAGE_BONUS)) {
         const b = this.bonus.create(x, y, this.clesBonus[type]).setDepth(5);
         b.type = type;
         b.setVelocityY((type === "charbon" ? 170 : 140) * this.k);
         this.tweens.add({ targets: b, angle: { from: -15, to: 15 }, duration: 400, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     }
-
     attraperBonus(b) {
         const type = b.type;
         this.eclat(b.x, b.y, this.cleEtincelle, [couleurHex(BONUS[type].couleur), 0xffffff], 12, 0.8);
@@ -2095,7 +1830,6 @@ class CasseNoelScene extends Phaser.Scene {
         this.annonce(this.sucre.x, this.sucre.y - 40 * this.k, BONUS[type].annonce, BONUS[type].couleur);
         if (type === "charbon") this.sons.charbon();
         else this.sons.bonus();
-
         if (type === "etoile") {
             this.changerTailleSucre(1.5, 10000);
         } else if (type === "charbon") {
@@ -2116,7 +1850,6 @@ class CasseNoelScene extends Phaser.Scene {
             if (icone) this.tweens.add({ targets: icone, scale: { from: 1.6, to: 0.85 }, duration: 300 });
         }
     }
-
     changerTailleSucre(echelle, duree) {
         this.tweens.killTweensOf(this.sucre);
         this.tweens.add({ targets: this.sucre, scaleX: echelle, duration: 200, ease: "Back.easeOut" });
@@ -2124,7 +1857,6 @@ class CasseNoelScene extends Phaser.Scene {
         this.minuteurTaille = this.time.delayedCall(duree, () =>
             this.tweens.add({ targets: this.sucre, scaleX: 1, duration: 300 }));
     }
-
     nettoyerEffets() {
         this.bonus.clear(true, true);
         this.lutins.clear(true, true);
@@ -2136,15 +1868,12 @@ class CasseNoelScene extends Phaser.Scene {
         this.boule.clearTint();
     }
 
-    // Pirouette passe de temps en temps en courant --------------------------
-
     programmerLutin() {
         this.time.delayedCall(Phaser.Math.Between(6000, 11000), () => {
             if (this.etat === "jeu" && this.lutins.countActive() === 0) this.lancerLutin();
             if (this.etat !== "fini") this.programmerLutin();
         });
     }
-
     lancerLutin() {
         const { W, H, k } = this;
         const sens = Math.random() < 0.5 ? 1 : -1;
@@ -2153,11 +1882,9 @@ class CasseNoelScene extends Phaser.Scene {
         lutin.setFlipX(sens < 0);
         lutin.setVelocityX(sens * 85 * k);
         lutin.touche = false;
-        // Petits sautillements en marchant
         this.tweens.add({ targets: lutin, y: { from: y, to: y - 6 * k }, duration: 170, yoyo: true, repeat: -1, ease: "Sine.easeOut" });
         this.tweens.add({ targets: lutin, angle: { from: -7, to: 7 }, duration: 340, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     }
-
     toucherLutin(lutin) {
         if (lutin.touche) return;
         lutin.touche = true;
@@ -2168,8 +1895,6 @@ class CasseNoelScene extends Phaser.Scene {
         this.tweens.add({ targets: lutin, y: lutin.y - 35 * this.k, duration: 220, yoyo: true, ease: "Quad.easeOut" });
         lutin.setVelocityX(lutin.body.velocity.x * 2.5);
     }
-
-    // Petits effets ---------------------------------------------------------
 
     annonce(x, y, texte, couleur) {
         const t = this.add.text(Phaser.Math.Clamp(x, 120 * this.k, this.W - 120 * this.k), y, texte,
@@ -2196,9 +1921,6 @@ class CasseNoelScene extends Phaser.Scene {
         e.explode(nombre);
         this.time.delayedCall(1200, () => e.destroy());
     }
-
-    // Fin de partie ---------------------------------------------------------
-
     terminer(gagne) {
         if (this.etat === "fini") return;
         this.etat = "fini";
@@ -2212,7 +1934,6 @@ class CasseNoelScene extends Phaser.Scene {
 
         const voile = this.add.rectangle(0, 0, W, H, 0x0b0408, 0).setOrigin(0).setDepth(10);
         this.tweens.add({ targets: voile, fillAlpha: 0.6, duration: 400 });
-
         if (gagne) {
             const pluie = this.add.particles(0, -10, this.cleConfetti, {
                 x: { min: 0, max: W },
@@ -2225,7 +1946,6 @@ class CasseNoelScene extends Phaser.Scene {
             }).setDepth(11);
             this.time.delayedCall(2500, () => pluie.stop());
         }
-
         const pluriel = this.ouverts > 1 ? "x" : "";
         const textes = [
             this.add.text(W / 2, H * 0.22, gagne ? "Joyeux Noël !" : "Plus de boules !",
@@ -2241,21 +1961,13 @@ class CasseNoelScene extends Phaser.Scene {
                 duration: 350, delay: 150 + i * 120, ease: "Back.easeOut",
             });
         });
-
-        // Les étoiles de chaque niveau (vides pour les niveaux pas finis)
         this.afficherEtoiles(W / 2, H * 0.42, NIVEAUX.map((_, i) => this.etoiles[i] ?? null),
             22 * k, 12, 700);
         if (gagne) this.sons.victoire();
-
-        // Le mot de la fin de Pirouette
         const bulle = this.creerBulle(12);
         bulle.texte.setText(gagne ? HISTOIRE_GAGNE : HISTOIRE_PERDU);
-
         this.time.delayedCall(700, () => { this.peutContinuer = true; });
     }
-
-    // Fin du mini-jeu : retour au jeu des toits, ou nouvelle partie --------
-
     revenir() {
         const resultat = {
             gagne: this.gagne, cadeaux: this.ouverts, total: TOTAL_CADEAUX, niveau: this.niveau,
@@ -2267,16 +1979,12 @@ class CasseNoelScene extends Phaser.Scene {
             this.scene.resume(this.retour, resultat);
             this.scene.stop();
         } else {
-            // On rejoue sans refaire l'introduction
             this.scene.restart({ ...this.donnees, introVue: true });
         }
     }
-
     update(temps, delta) {
         if (this.etat === "fini") return;
         const { k } = this;
-
-        // Le sucre d'orge suit la souris ; le clavier reprend la main si on l'utilise
         const gauche = this.touches.left.isDown || this.touchesQD.Q.isDown;
         const droite = this.touches.right.isDown || this.touchesQD.D.isDown;
         if (gauche || droite) {
@@ -2289,21 +1997,16 @@ class CasseNoelScene extends Phaser.Scene {
                 this.sucre.x = Phaser.Math.Clamp(this.cibleX, demi, this.W - demi);
             }
         }
-
-        // Bonus ratés et lutins partis : on les enlève
         this.bonus.getChildren().slice().forEach((b) => { if (b.y > this.H + 30 * k) b.destroy(); });
         this.lutins.getChildren().slice().forEach((l) => {
             if (l.x < -80 * k || l.x > this.W + 80 * k) l.destroy();
         });
-
         if (this.etat === "attente") {
             const yCentre = this.sucre.y - this.sucre.displayHeight / 2 - this.rayon - 1;
             this.boule.setPosition(this.sucre.x, yCentre - this.decalageBoule);
             return;
         }
         if (this.etat !== "jeu") return;
-
-        // Le Grignotin réveillé se promène de gauche à droite
         const demi = this.largeurCadeau / 2 + this.margeCadeaux;
         this.grignotins.forEach((m) => {
             if (!m.active || !m.reveille || !m.body.enable) return;
@@ -2314,7 +2017,6 @@ class CasseNoelScene extends Phaser.Scene {
             m.refreshBody();
         });
 
-        // Vitesse constante, et jamais trop à l'horizontale
         const vitesse = this.vitesseActuelle();
         const v = this.boule.body.velocity;
         let vx = v.x, vy = v.y;
@@ -2323,7 +2025,6 @@ class CasseNoelScene extends Phaser.Scene {
         const n = Math.hypot(vx, vy) || 1;
         this.boule.body.setVelocity((vx / n) * vitesse, (vy / n) * vitesse);
         this.boule.setRotation(Phaser.Math.Clamp(vx / vitesse, -1, 1) * 0.35);
-
         if (this.boule.y > this.H + 30 * k) this.perdreBoule();
     }
 }

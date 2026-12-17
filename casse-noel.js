@@ -58,6 +58,61 @@ const TIRAGE_BONUS = ["etoile", "etoile", "flocon", "flocon", "coeur"];
 const CHANCE_BONUS = 0.2;
 const VIES_MAX = 5;
 const COULEURS_AMPOULES = [0xff4b4b, 0xffd166, 0x5ee08a, 0x6cc4ff];
+const MUSIQUE_FICHIER = "musique.mp3";
+const CLE_VOLUMES = "casse-noel-volumes";
+const ATTENUATION_PAUSE = 0.35;
+const CLE_CLASSEMENT = "casse-noel-classement";
+const CLE_DERNIER_NOM = "casse-noel-dernier-nom";
+const TAILLE_CLASSEMENT = 5;
+
+function lireStockage(cle, defaut) {
+    try {
+        const valeur = localStorage.getItem(cle);
+        return valeur === null ? defaut : JSON.parse(valeur);
+    } catch (e) {
+        return defaut;
+    }
+}
+
+function ecrireStockage(cle, valeur) {
+    try { localStorage.setItem(cle, JSON.stringify(valeur)); } catch (e) { }
+}
+
+function lireVolumes() {
+    const lu = lireStockage(CLE_VOLUMES, {}) || {};
+    const propre = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5);
+    return { musique: propre(lu.musique), effets: propre(lu.effets) };
+}
+
+function formaterTemps(ms) {
+    const dixiemes = Math.floor(ms / 100);
+    const minutes = Math.floor(dixiemes / 600);
+    const secondes = Math.floor(dixiemes / 10) % 60;
+    return `${minutes}:${String(secondes).padStart(2, "0")}.${dixiemes % 10}`;
+}
+
+function lireClassement() {
+    const liste = lireStockage(CLE_CLASSEMENT, []);
+    if (!Array.isArray(liste)) return [];
+    return liste
+        .filter((e) => e && typeof e.nom === "string" && Number.isFinite(e.temps))
+        .sort((a, b) => a.temps - b.temps)
+        .slice(0, TAILLE_CLASSEMENT);
+}
+
+function rangDansClassement(temps) {
+    const rang = lireClassement().filter((e) => e.temps <= temps).length;
+    return rang < TAILLE_CLASSEMENT ? rang : -1;
+}
+
+function ajouterAuClassement(entree) {
+    const liste = lireClassement();
+    liste.push(entree);
+    liste.sort((a, b) => a.temps - b.temps);
+    const garde = liste.slice(0, TAILLE_CLASSEMENT);
+    ecrireStockage(CLE_CLASSEMENT, garde);
+    return garde.indexOf(entree);
+}
 function rectArrondi(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -285,13 +340,13 @@ function dessinerLutin(ctx, w, options = {}) {
     }
 }
 class SonsNoel {
-    constructor(scene) {
+    constructor(scene, volume = 0.5) {
         const gestionnaire = scene.sound;
         this.ctx = gestionnaire && gestionnaire.context ? gestionnaire.context : null;
         this.actif = SonsNoel.lirePreference();
         if (!this.ctx) return;
         this.sortie = this.ctx.createGain();
-        this.sortie.gain.value = 0.35;
+        this.sortie.gain.value = 0.7 * volume;
         this.sortie.connect(gestionnaire.destination || this.ctx.destination);
         const longueur = this.ctx.sampleRate;
         this.bruitBlanc = this.ctx.createBuffer(1, longueur, this.ctx.sampleRate);
@@ -304,6 +359,9 @@ class SonsNoel {
     basculer() {
         this.actif = !this.actif;
         try { localStorage.setItem("casse-noel-son", this.actif ? "oui" : "non"); } catch (e) { }
+    }
+    reglerVolume(volume) {
+        if (this.sortie) this.sortie.gain.value = 0.7 * volume;
     }
     pret() {
         return this.actif && this.ctx && this.ctx.state === "running";
@@ -467,6 +525,8 @@ class CasseNoelScene extends Phaser.Scene {
         this.viesDepart = Math.min(donnees.vies ?? 3, VIES_MAX);
         this.histoire = donnees.histoire !== false;
         this.introVue = donnees.introVue === true;
+        this.avecMenu = donnees.menu !== false;
+        this.fichierMusique = donnees.musique === false ? null : (donnees.musique || MUSIQUE_FICHIER);
     }
     create() {
         const { width: W, height: H } = this.scale;
@@ -485,7 +545,16 @@ class CasseNoelScene extends Phaser.Scene {
         this.minuteurTaille = null;
         this.minuteurFlocon = null;
         this.etoiles = [];
-        this.sons = new SonsNoel(this);
+        this.chrono = 0;
+        this.enPause = false;
+        this.panneau = null;
+        this.menuObjets = null;
+        this.time.paused = false;
+        this.tweens.resumeAll();
+        this.volumes = lireVolumes();
+        this.reglage = null;
+        this.boutonSonPanneau = null;
+        this.sons = new SonsNoel(this, this.volumes.effets);
         this.creerDecor();
         this.creerTexturesPerso();
         this.creerTextureCharbon();
@@ -495,11 +564,24 @@ class CasseNoelScene extends Phaser.Scene {
         this.creerCommandes();
         this.construireNiveau();
         this.programmerLutin();
+        this.preparerMusique();
+        if (this.avecMenu) this.afficherMenu();
+        else this.commencer();
+    }
+    commencer() {
+        if (this.menuObjets) {
+            this.menuObjets.forEach((o) => {
+                this.tweens.killTweensOf(o);
+                o.destroy();
+            });
+            this.menuObjets = null;
+        }
         if (this.histoire && !this.introVue) {
             this.raconter(HISTOIRE_DEBUT, () => this.preparerBoule(true));
         } else {
             this.preparerBoule(true);
         }
+        this.majCurseur();
     }
     creerDecor() {
         const { W, H, k } = this;
@@ -1373,6 +1455,8 @@ class CasseNoelScene extends Phaser.Scene {
 
         this.texteNiveau = this.add.text(18 * k, 40 * k, "", style(15)).setOrigin(0, 0.5).setDepth(6);
         this.texteCadeaux = this.add.text(W / 2, 40 * k, "", style(16)).setOrigin(0.5).setDepth(6);
+        this.texteChrono = this.add.text(W * 0.69, 40 * k, "", style(15)).setOrigin(0.5).setDepth(6);
+        this.majChrono();
         this.iconesVies = [];
         this.majVies();
         this.titre = this.add.text(W / 2, H * 0.66, "", style(30, "#f4c95d")).setOrigin(0.5).setDepth(6);
@@ -1390,12 +1474,16 @@ class CasseNoelScene extends Phaser.Scene {
             this.tweens.add({ targets: this.texteCadeaux, scale: { from: 1.15, to: 1 }, duration: 180 });
         }
     }
+    majChrono() {
+        const texte = `Temps ${formaterTemps(this.chrono)}`;
+        if (this.texteChrono.text !== texte) this.texteChrono.setText(texte);
+    }
     majVies() {
         const { W, k } = this;
         this.iconesVies.forEach((icone) => icone.destroy());
         this.iconesVies = [];
         for (let i = 0; i < this.vies; i++) {
-            this.iconesVies.push(this.add.image(W - (52 + i * 24) * k, 40 * k, this.cleBoule)
+            this.iconesVies.push(this.add.image(W - (94 + i * 24) * k, 40 * k, this.cleBoule)
                 .setScale(0.85).setDepth(6));
         }
     }
@@ -1404,24 +1492,41 @@ class CasseNoelScene extends Phaser.Scene {
         this.touches = this.input.keyboard.createCursorKeys();
         this.touchesQD = this.input.keyboard.addKeys("Q,D");
         this.cibleX = null;
-        this.input.on("pointermove", (p) => { this.cibleX = p.x; });
+        this.input.on("pointermove", (p) => {
+            this.cibleX = p.x;
+            if (this.reglage && p.isDown) this.reglage.appliquer(p);
+        });
+        this.input.on("pointerup", () => {
+            if (!this.reglage) return;
+            if (this.reglage.fin) this.reglage.fin();
+            this.reglage = null;
+        });
         this.input.on("pointerdown", (p) => {
             this.cibleX = p.x;
-            this.actionPrincipale();
+            this.actionPrincipale(false);
         });
-        this.input.keyboard.on("keydown-SPACE", () => this.actionPrincipale());
+        this.input.keyboard.on("keydown-SPACE", () => this.actionPrincipale(true));
+        this.input.keyboard.on("keydown-ENTER", () => this.actionPrincipale(true));
         this.creerBoutonSon();
-        this.input.keyboard.on("keydown-ESC", () => {
-            if (this.retour && this.etat !== "fini") this.revenir();
+        this.creerBoutonPause();
+        this.input.keyboard.on("keydown-ESC", () => this.toucheEchap(true));
+        this.input.keyboard.on("keydown-P", () => this.toucheEchap(false));
+        const surBlur = () => this.mettrePause();
+        this.game.events.on("blur", surBlur);
+        this.events.once("shutdown", () => {
+            this.game.events.off("blur", surBlur);
+            this.input.setDefaultCursor("default");
         });
-
-        this.input.setDefaultCursor("none");
-        this.events.once("shutdown", () => this.input.setDefaultCursor("default"));
+        this.majCurseur();
     }
-    creerBoutonSon() {
-        const { W, k } = this;
+    majCurseur() {
+        const libre = this.enPause || this.panneau || ["menu", "fini", "nom"].includes(this.etat);
+        this.input.setDefaultCursor(libre ? "default" : "none");
+    }
+    creerIconeRonde(cle, dessinerDedans) {
+        const { k } = this;
         const t = Math.round(30 * k);
-        const dessiner = (coupe) => (ctx) => {
+        return textureCanvas(this, `${cle}-${t}`, t, t, (ctx) => {
             ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
             ctx.beginPath();
             ctx.arc(t / 2, t / 2, t / 2 - 1, 0, Math.PI * 2);
@@ -1429,6 +1534,26 @@ class CasseNoelScene extends Phaser.Scene {
             ctx.strokeStyle = "rgba(244, 201, 93, 0.7)";
             ctx.lineWidth = Math.max(1, 1.5 * k);
             ctx.stroke();
+            dessinerDedans(ctx, t);
+        });
+    }
+    creerBoutonPause() {
+        const { W, k } = this;
+        const cle = this.creerIconeRonde("noel-pause", (ctx, t) => {
+            ctx.fillStyle = "#f6efe0";
+            ctx.fillRect(t * 0.34, t * 0.3, t * 0.11, t * 0.4);
+            ctx.fillRect(t * 0.55, t * 0.3, t * 0.11, t * 0.4);
+        });
+        this.boutonPause = this.add.image(W - 58 * k, 40 * k, cle)
+            .setDepth(6).setInteractive({ useHandCursor: true });
+        this.boutonPause.on("pointerdown", (pointeur, x, y, evenement) => {
+            evenement.stopPropagation();
+            this.mettrePause();
+        });
+    }
+    creerBoutonSon() {
+        const { W, k } = this;
+        const dessiner = (coupe) => (ctx, t) => {
             ctx.fillStyle = "#f6efe0";
             ctx.fillRect(t * 0.22, t * 0.4, t * 0.12, t * 0.2);
             ctx.beginPath();
@@ -1457,8 +1582,8 @@ class CasseNoelScene extends Phaser.Scene {
             }
         };
         this.clesSon = {
-            on: textureCanvas(this, `noel-son-on-${t}`, t, t, dessiner(false)),
-            off: textureCanvas(this, `noel-son-off-${t}`, t, t, dessiner(true)),
+            on: this.creerIconeRonde("noel-son-on", dessiner(false)),
+            off: this.creerIconeRonde("noel-son-off", dessiner(true)),
         };
         this.boutonSon = this.add.image(W - 22 * k, 40 * k, this.sons.actif ? this.clesSon.on : this.clesSon.off)
             .setDepth(6).setInteractive({ useHandCursor: true });
@@ -1466,17 +1591,106 @@ class CasseNoelScene extends Phaser.Scene {
             evenement.stopPropagation();
             this.basculerSon();
         });
-        this.input.keyboard.on("keydown-M", () => this.basculerSon());
+        this.input.keyboard.on("keydown-M", () => {
+            if (this.etat !== "nom") this.basculerSon();
+        });
     }
     basculerSon() {
         this.sons.basculer();
         this.boutonSon.setTexture(this.sons.actif ? this.clesSon.on : this.clesSon.off);
+        if (this.musique) this.musique.setMute(!this.sons.actif);
+        if (this.boutonSonPanneau) this.boutonSonPanneau.texte.setText(this.texteSon());
         this.sons.grelot();
     }
-    actionPrincipale() {
+    texteSon() {
+        return this.sons.actif ? "Son coupé : non" : "Son coupé : oui";
+    }
+    volumeMusique() {
+        return this.volumes.musique * (this.enPause ? ATTENUATION_PAUSE : 1);
+    }
+    reglerVolume(type, valeur) {
+        this.volumes[type] = valeur;
+        ecrireStockage(CLE_VOLUMES, this.volumes);
+        if (type === "musique" && this.musique) this.musique.setVolume(this.volumeMusique());
+        if (type === "effets") this.sons.reglerVolume(valeur);
+        if (!this.sons.actif && valeur > 0) this.basculerSon();
+    }
+    creerReglette(p, y, libelle, valeur, changer, fin = null) {
+        const { W, k, style } = this;
+        const x0 = W / 2 - 60 * k, largeur = 160 * k;
+        p.ajouter(this.add.text(W / 2 - 175 * k, y, libelle, style(17)).setOrigin(0, 0.5));
+        const g = p.ajouter(this.add.graphics());
+        const bouton = p.ajouter(this.add.image(x0, y, this.cleBoule).setScale(1.25));
+        const pourcent = p.ajouter(this.add.text(x0 + largeur + 18 * k, y, "", style(16)).setOrigin(0, 0.5));
+        const dessiner = (v) => {
+            g.clear();
+            g.fillStyle(0x000000, 0.4);
+            g.fillRoundedRect(x0, y - 5 * k, largeur, 10 * k, 5 * k);
+            g.fillStyle(0xf4c95d, 1);
+            g.fillRoundedRect(x0, y - 5 * k, Math.max(10 * k, largeur * v), 10 * k, 5 * k);
+            bouton.x = x0 + largeur * v;
+            pourcent.setText(`${Math.round(v * 100)} %`);
+        };
+        dessiner(valeur);
+        const zone = p.ajouter(this.add.zone(x0 + largeur / 2, y, largeur + 36 * k, 36 * k)
+            .setInteractive({ useHandCursor: true }));
+        const appliquer = (pointeur) => {
+            const v = Math.round(Phaser.Math.Clamp((pointeur.x - x0) / largeur, 0, 1) * 20) / 20;
+            dessiner(v);
+            changer(v);
+        };
+        zone.on("pointerdown", (pointeur, lx, ly, evenement) => {
+            evenement.stopPropagation();
+            this.reglage = { appliquer, fin };
+            appliquer(pointeur);
+        });
+    }
+    ouvrirReglagesSon(ensuite = null) {
+        const { W, k } = this;
+        const p = this.ouvrirPanneau(430, 300);
+        const retour = () => {
+            this.reglage = null;
+            this.boutonSonPanneau = null;
+            p.fermer();
+            if (ensuite) ensuite();
+        };
+        p.principal = p.echap = retour;
+        p.ajouter(this.add.text(W / 2, p.y + 38 * k, "Le son", this.style(30, "#f4c95d")).setOrigin(0.5));
+        this.creerReglette(p, p.y + 95 * k, "Musique", this.volumes.musique,
+            (v) => this.reglerVolume("musique", v));
+        this.creerReglette(p, p.y + 145 * k, "Bruitages", this.volumes.effets,
+            (v) => this.reglerVolume("effets", v), () => this.sons.grelot());
+        this.boutonSonPanneau = p.ajouter(this.creerBouton(W / 2, p.y + 200 * k, this.texteSon(),
+            () => this.basculerSon(), { largeur: 220 }));
+        p.ajouter(this.creerBouton(W / 2, p.y + p.h - 38 * k, "Retour", retour, { largeur: 170, principal: true }));
+    }
+    actionPrincipale(clavier) {
+        if (this.etat === "nom") {
+            if (this.saisie) this.saisie.focus();
+            return;
+        }
+        if (this.panneau) {
+            if (clavier && this.panneau.principal) this.panneau.principal();
+            return;
+        }
+        if (this.etat === "menu") {
+            if (clavier) this.commencer();
+            return;
+        }
         if (this.etat === "histoire") this.avancerHistoire();
         else if (this.etat === "attente") this.lancer();
-        else if (this.etat === "fini" && this.peutContinuer) this.revenir();
+    }
+    toucheEchap(echap) {
+        if (this.etat === "nom") return;
+        if (this.panneau) {
+            if (this.panneau.echap) this.panneau.echap();
+            return;
+        }
+        if (["histoire", "attente", "jeu"].includes(this.etat)) {
+            this.mettrePause();
+            return;
+        }
+        if (echap && this.retour && ["menu", "fini"].includes(this.etat)) this.revenir();
     }
     creerBulle(profondeur) {
         const { W, H, k } = this;
@@ -1925,7 +2139,6 @@ class CasseNoelScene extends Phaser.Scene {
         if (this.etat === "fini") return;
         this.etat = "fini";
         this.gagne = gagne;
-        this.peutContinuer = false;
         this.physics.pause();
         this.trainee.stop();
         this.nettoyerEffets();
@@ -1947,12 +2160,12 @@ class CasseNoelScene extends Phaser.Scene {
             this.time.delayedCall(2500, () => pluie.stop());
         }
         const pluriel = this.ouverts > 1 ? "x" : "";
+        const detail = `${this.ouverts} cadeau${pluriel} sous le sapin`
+            + (gagne ? ` en ${formaterTemps(this.chrono)}` : "");
         const textes = [
             this.add.text(W / 2, H * 0.22, gagne ? "Joyeux Noël !" : "Plus de boules !",
                 style(44, gagne ? "#f4c95d" : "#ff8a8a")),
-            this.add.text(W / 2, H * 0.33, `${this.ouverts} cadeau${pluriel} sous le sapin`, style(18)),
-            this.add.text(W / 2, H * 0.9, this.retour ? "Clique pour remonter par la cheminée" : "Clique pour rejouer",
-                style(15, "#e9dfc8")),
+            this.add.text(W / 2, H * 0.33, detail, style(18)),
         ];
         textes.forEach((t, i) => {
             t.setOrigin(0.5).setDepth(12).setAlpha(0);
@@ -1966,24 +2179,328 @@ class CasseNoelScene extends Phaser.Scene {
         if (gagne) this.sons.victoire();
         const bulle = this.creerBulle(12);
         bulle.texte.setText(gagne ? HISTOIRE_GAGNE : HISTOIRE_PERDU);
-        this.time.delayedCall(700, () => { this.peutContinuer = true; });
+        const choix = [
+            ["Rejouer", () => this.rejouer()],
+            ["Classement", () => this.montrerClassement()],
+            this.retour ? ["Remonter", () => this.revenir()] : ["Menu", () => this.allerMenu()],
+        ];
+        choix.forEach(([texte, action], i) => {
+            const bouton = this.creerBouton(W / 2 + (i - 1) * 200 * k, H * 0.9, texte, action,
+                { largeur: 180, profondeur: 12, principal: i === 0 });
+            bouton.setAlpha(0);
+            this.tweens.add({ targets: bouton, alpha: 1, duration: 300, delay: 900 + i * 100 });
+        });
+        if (gagne && rangDansClassement(this.chrono) >= 0) {
+            this.time.delayedCall(1800, () => this.demanderNom());
+        }
     }
     revenir() {
         const resultat = {
             gagne: this.gagne, cadeaux: this.ouverts, total: TOTAL_CADEAUX, niveau: this.niveau,
             etoiles: this.etoiles.reduce((a, b) => a + b, 0),
             etoilesParNiveau: [...this.etoiles],
+            temps: Math.round(this.chrono),
         };
         this.events.emit("mini-jeu-fini", resultat);
         if (this.retour) {
+            this.arreterMusique();
             this.scene.resume(this.retour, resultat);
             this.scene.stop();
         } else {
-            this.scene.restart({ ...this.donnees, introVue: true });
+            this.allerMenu();
         }
     }
+    rejouer() {
+        this.scene.restart({ ...this.donnees, introVue: true, menu: false });
+    }
+    allerMenu() {
+        this.scene.restart({ ...this.donnees, introVue: true, menu: true });
+    }
+    creerBouton(x, y, texte, action, { largeur = 190, principal = false, profondeur = 42 } = {}) {
+        const { k } = this;
+        const w = largeur * k, h = (principal ? 48 : 40) * k;
+        const g = this.add.graphics();
+        const dessiner = (survol) => {
+            g.clear();
+            g.fillStyle(0x000000, 0.3);
+            g.fillRoundedRect(-w / 2, -h / 2 + 4 * k, w, h, h / 2);
+            const couleur = principal ? (survol ? 0xe0444f : 0xc62f3a) : (survol ? 0x2a9160 : 0x1f7a4d);
+            g.fillStyle(couleur, 1);
+            g.fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+            g.fillStyle(0xffffff, 0.15);
+            g.fillRoundedRect(-w / 2 + 6 * k, -h / 2 + 3 * k, w - 12 * k, h * 0.38, h * 0.19);
+            g.lineStyle(2.5 * k, 0xf4c95d, 1);
+            g.strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+        };
+        dessiner(false);
+        const t = this.add.text(0, 0, texte, this.style(principal ? 21 : 17)).setOrigin(0.5);
+        const bouton = this.add.container(x, y, [g, t]).setDepth(profondeur).setSize(w, h)
+            .setInteractive({ useHandCursor: true });
+        bouton.on("pointerover", () => { dessiner(true); bouton.setScale(1.05); });
+        bouton.on("pointerout", () => { dessiner(false); bouton.setScale(1); });
+        bouton.on("pointerdown", (pointeur, lx, ly, evenement) => {
+            evenement.stopPropagation();
+            this.sons.grelot();
+            action();
+        });
+        bouton.texte = t;
+        return bouton;
+    }
+    ouvrirPanneau(largeur, hauteur, { principal = null, echap = null } = {}) {
+        const { W, H, k } = this;
+        const w = largeur * k, h = hauteur * k;
+        const x = (W - w) / 2, y = (H - h) / 2;
+        const objets = [];
+        const voile = this.add.rectangle(0, 0, W, H, 0x0b0408, 0.6).setOrigin(0).setDepth(40).setInteractive();
+        const g = this.add.graphics().setDepth(41);
+        g.fillStyle(0x000000, 0.35);
+        g.fillRoundedRect(x, y + 6 * k, w, h, 18 * k);
+        g.fillStyle(0x3a1220, 0.97);
+        g.fillRoundedRect(x, y, w, h, 18 * k);
+        g.lineStyle(3 * k, 0xc9a24a, 1);
+        g.strokeRoundedRect(x, y, w, h, 18 * k);
+        for (let i = 0; i < 9; i++) {
+            g.fillStyle(COULEURS_AMPOULES[i % COULEURS_AMPOULES.length], 1);
+            g.fillCircle(x + w * (0.1 + i * 0.1), y, 5 * k);
+        }
+        objets.push(voile, g);
+        const panneau = {
+            x, y, w, h, principal, echap,
+            ajouter: (o) => { o.setDepth(42); objets.push(o); return o; },
+            fermer: () => {
+                objets.forEach((o) => o.destroy());
+                if (this.panneau === panneau) this.panneau = null;
+                this.majCurseur();
+            },
+        };
+        this.panneau = panneau;
+        this.majCurseur();
+        return panneau;
+    }
+    afficherMenu() {
+        const { W, H, k, style } = this;
+        this.etat = "menu";
+        this.majCurseur();
+        const objets = [];
+        objets.push(this.add.rectangle(0, 0, W, H, 0x0b0408, 0.86).setOrigin(0).setDepth(30));
+        const titre = this.add.text(W / 2, H * 0.17, "Casse-cadeaux", style(50, "#f4c95d")).setOrigin(0.5).setDepth(31);
+        const sousTitre = this.add.text(W / 2, H * 0.28, "de Noël", style(28)).setOrigin(0.5).setDepth(31);
+        this.tweens.add({ targets: titre, scale: { from: 1, to: 1.04 }, duration: 1100, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        objets.push(titre, sousTitre);
+        const lutin = this.add.image(W * 0.18, H * 0.62, this.cleLutin).setScale(2.2).setDepth(31);
+        this.tweens.add({ targets: lutin, y: lutin.y - 10 * k, duration: 500, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        this.tweens.add({ targets: lutin, angle: { from: -6, to: 6 }, duration: 1000, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+        objets.push(lutin);
+        const choix = [
+            ["Jouer", () => this.commencer(), true],
+            ["Classement", () => this.montrerClassement(), false],
+            ["Son", () => this.ouvrirReglagesSon(), false],
+        ];
+        if (this.retour) choix.push(["Remonter", () => this.revenir(), false]);
+        choix.forEach(([texte, action, principal], i) => {
+            const bouton = this.creerBouton(W / 2, H * (0.45 + i * 0.12), texte, action,
+                { largeur: principal ? 220 : 200, principal, profondeur: 31 });
+            objets.push(bouton);
+        });
+        const meilleur = lireClassement()[0];
+        if (meilleur) {
+            objets.push(this.add.text(W / 2, H * 0.93,
+                `Meilleur temps : ${formaterTemps(meilleur.temps)} par ${meilleur.nom}`,
+                style(15, "#e9dfc8")).setOrigin(0.5).setDepth(31));
+        }
+        this.menuObjets = objets;
+    }
+    mettrePause() {
+        if (this.enPause || this.panneau || !["histoire", "attente", "jeu"].includes(this.etat)) return;
+        this.enPause = true;
+        this.physics.pause();
+        this.time.paused = true;
+        this.tweens.pauseAll();
+        if (this.musique) this.musique.setVolume(this.volumeMusique());
+        this.afficherPanneauPause();
+    }
+    afficherPanneauPause() {
+        const p = this.ouvrirPanneau(300, 290, { principal: () => this.reprendre(), echap: () => this.reprendre() });
+        const { W, k } = this;
+        p.ajouter(this.add.text(W / 2, p.y + 38 * k, "Pause", this.style(32, "#f4c95d")).setOrigin(0.5));
+        const choix = [
+            ["Reprendre", () => this.reprendre(), true],
+            ["Recommencer", () => this.rejouer(), false],
+            ["Son", () => {
+                p.fermer();
+                this.ouvrirReglagesSon(() => this.afficherPanneauPause());
+            }, false],
+            this.retour ? ["Remonter", () => this.revenir(), false] : ["Menu", () => this.allerMenu(), false],
+        ];
+        choix.forEach(([texte, action, principal], i) => {
+            p.ajouter(this.creerBouton(W / 2, p.y + (95 + i * 52) * k, texte, action,
+                { largeur: 210, principal }));
+        });
+    }
+    reprendre() {
+        if (!this.enPause) return;
+        this.enPause = false;
+        if (this.panneau) this.panneau.fermer();
+        this.physics.resume();
+        this.time.paused = false;
+        this.tweens.resumeAll();
+        if (this.musique) this.musique.setVolume(this.volumeMusique());
+        this.majCurseur();
+    }
+    montrerClassement(surligne = -1) {
+        const { W, k, style } = this;
+        const p = this.ouvrirPanneau(400, 330);
+        p.principal = p.echap = () => p.fermer();
+        p.ajouter(this.add.text(W / 2, p.y + 36 * k, "Classement", style(30, "#f4c95d")).setOrigin(0.5));
+        p.ajouter(this.add.text(W / 2, p.y + 66 * k, "Les plus rapides à sauver Noël", style(14, "#e9dfc8")).setOrigin(0.5));
+        const liste = lireClassement();
+        if (!liste.length) {
+            p.ajouter(this.add.text(W / 2, p.y + 160 * k, "Personne pour l'instant.\nÀ toi de jouer !",
+                { ...style(17), align: "center" }).setOrigin(0.5));
+        }
+        const couleursRang = ["#f4c95d", "#d9d9e6", "#e0a070"];
+        liste.forEach((e, i) => {
+            const y = p.y + (100 + i * 34) * k;
+            const couleur = i === surligne ? "#5ee08a" : "#f6efe0";
+            if (i === surligne) {
+                const fond = this.add.graphics();
+                fond.fillStyle(0x5ee08a, 0.15);
+                fond.fillRoundedRect(p.x + 18 * k, y - 15 * k, p.w - 36 * k, 30 * k, 10 * k);
+                p.ajouter(fond);
+            }
+            p.ajouter(this.add.text(p.x + 36 * k, y, `${i + 1}.`, style(18, couleursRang[i] || couleur)).setOrigin(0, 0.5));
+            p.ajouter(this.add.text(p.x + 70 * k, y, e.nom, style(18, couleur)).setOrigin(0, 0.5));
+            p.ajouter(this.add.text(p.x + p.w - 118 * k, y, formaterTemps(e.temps), style(18, couleur)).setOrigin(1, 0.5));
+            p.ajouter(this.add.image(p.x + p.w - 88 * k, y, this.cleEtoilePleine).setDisplaySize(18 * k, 18 * k));
+            p.ajouter(this.add.text(p.x + p.w - 74 * k, y, `${e.etoiles ?? 0}`, style(16, couleur)).setOrigin(0, 0.5));
+        });
+        p.ajouter(this.creerBouton(W / 2, p.y + p.h - 34 * k, "Retour", () => p.fermer(), { largeur: 170 }));
+    }
+    demanderNom() {
+        if (this.etat !== "fini") return;
+        if (this.panneau) {
+            this.time.delayedCall(400, () => this.demanderNom());
+            return;
+        }
+        const rang = rangDansClassement(this.chrono);
+        if (rang < 0) return;
+        this.etat = "nom";
+        const { W, k, style } = this;
+        const p = this.ouvrirPanneau(400, 250);
+        p.ajouter(this.add.text(W / 2, p.y + 38 * k, "Nouveau record !", style(30, "#f4c95d")).setOrigin(0.5));
+        const place = rang === 0 ? "1er" : `${rang + 1}e`;
+        p.ajouter(this.add.text(W / 2, p.y + 78 * k, `Tu es ${place} du classement. Écris ton prénom :`,
+            style(15)).setOrigin(0.5));
+        const champ = this.add.graphics()
+            .setInteractive(new Phaser.Geom.Rectangle(W / 2 - 130 * k, p.y + 100 * k, 260 * k, 44 * k),
+                Phaser.Geom.Rectangle.Contains);
+        champ.on("pointerdown", (pointeur, x, y, evenement) => {
+            evenement.stopPropagation();
+            if (this.saisie) this.saisie.focus();
+        });
+        champ.fillStyle(0xfbf6ea, 1);
+        champ.fillRoundedRect(W / 2 - 130 * k, p.y + 100 * k, 260 * k, 44 * k, 10 * k);
+        champ.lineStyle(2.5 * k, 0xc9a24a, 1);
+        champ.strokeRoundedRect(W / 2 - 130 * k, p.y + 100 * k, 260 * k, 44 * k, 10 * k);
+        p.ajouter(champ);
+        const texte = p.ajouter(this.add.text(W / 2, p.y + 122 * k, "", {
+            fontFamily: NOEL_POLICE, fontSize: `${Math.round(22 * k)}px`, color: "#2a1712", resolution: 2,
+        }).setOrigin(0.5));
+        const curseur = p.ajouter(this.add.rectangle(W / 2, p.y + 122 * k, 2 * k, 24 * k, 0x2a1712));
+        this.tweens.add({ targets: curseur, alpha: { from: 1, to: 0 }, duration: 450, yoyo: true, repeat: -1 });
+        const html = document.createElement("input");
+        html.type = "text";
+        html.maxLength = 12;
+        html.autocomplete = "off";
+        html.setAttribute("aria-label", "Ton prénom");
+        html.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0";
+        html.value = String(lireStockage(CLE_DERNIER_NOM, "")).slice(0, 12);
+        document.body.appendChild(html);
+        this.input.keyboard.disableGlobalCapture();
+        this.saisie = {
+            nom: html.value,
+            html,
+            afficher: () => {
+                texte.setText(this.saisie.nom);
+                curseur.x = W / 2 + texte.width / 2 + 3 * k;
+            },
+            focus: () => html.focus(),
+            retirer: () => {
+                html.remove();
+                this.input.keyboard.enableGlobalCapture();
+            },
+        };
+        html.addEventListener("input", () => {
+            const propre = html.value.replace(/[^\p{L}\p{N} '-]/gu, "").slice(0, 12);
+            if (propre !== html.value) html.value = propre;
+            this.saisie.nom = propre;
+            this.saisie.afficher();
+        });
+        html.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") {
+                e.preventDefault();
+                this.validerNom(p);
+            }
+        });
+        this.events.once("shutdown", () => html.remove());
+        this.saisie.afficher();
+        this.saisie.focus();
+        p.ajouter(this.creerBouton(W / 2, p.y + p.h - 40 * k, "OK", () => this.validerNom(p),
+            { largeur: 150, principal: true }));
+    }
+    validerNom(p) {
+        if (this.etat !== "nom") return;
+        const tape = this.saisie.nom.trim();
+        const nom = tape || "Lutin";
+        if (tape) ecrireStockage(CLE_DERNIER_NOM, tape);
+        this.saisie.retirer();
+        const rang = ajouterAuClassement({
+            nom, temps: Math.round(this.chrono),
+            etoiles: this.etoiles.reduce((a, b) => a + b, 0),
+        });
+        this.saisie = null;
+        this.etat = "fini";
+        p.fermer();
+        this.montrerClassement(rang);
+    }
+    preparerMusique() {
+        this.musique = null;
+        if (!this.fichierMusique || CasseNoelScene.musiqueIntrouvable) return;
+        const cle = "noel-musique";
+        if (this.cache.audio.exists(cle)) {
+            this.jouerMusique(cle);
+            return;
+        }
+        this.load.audio(cle, this.fichierMusique);
+        this.load.once(`filecomplete-audio-${cle}`, () => this.jouerMusique(cle));
+        this.load.once("loaderror", (fichier) => {
+            if (fichier.key === cle) CasseNoelScene.musiqueIntrouvable = true;
+        });
+        this.load.start();
+    }
+    jouerMusique(cle) {
+        const statut = this.sys.settings.status;
+        if (statut === Phaser.Scenes.SHUTDOWN || statut === Phaser.Scenes.DESTROYED) return;
+        this.musique = this.sound.get(cle) || this.sound.add(cle, { loop: true, volume: this.volumeMusique() });
+        this.musique.setMute(!this.sons.actif);
+        this.musique.setVolume(this.volumeMusique());
+        if (this.musique.isPlaying) return;
+        if (this.sound.locked) this.sound.once("unlocked", () => this.musique && this.musique.play());
+        else this.musique.play();
+    }
+    arreterMusique() {
+        if (!this.musique) return;
+        this.musique.stop();
+        this.musique.destroy();
+        this.musique = null;
+    }
     update(temps, delta) {
-        if (this.etat === "fini") return;
+        if (this.enPause || ["menu", "fini", "nom"].includes(this.etat)) return;
+        if (this.etat === "attente" || this.etat === "jeu") {
+            this.chrono += delta;
+            this.majChrono();
+        }
         const { k } = this;
         const gauche = this.touches.left.isDown || this.touchesQD.Q.isDown;
         const droite = this.touches.right.isDown || this.touchesQD.D.isDown;

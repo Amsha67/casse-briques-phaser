@@ -1,0 +1,9 @@
+{
+  "name": "casse-briques-phaser",
+  "version": "1.0.0",
+  "description": "Casse-briques en Phaser 3 (TP BTS SIO)",
+  "private": true,
+  "scripts": {
+    "start": "npx --yes http-server . -p 8080 -c-1 -o"
+  }
+}

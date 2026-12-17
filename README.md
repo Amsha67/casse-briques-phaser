@@ -1,28 +1,86 @@
-# Casse-briques · Phaser 3
+# Casse-cadeaux de Noël · Phaser 3
 
-Petit casse-briques réalisé en TP (BTS SIO) avec la bibliothèque de jeu **Phaser 3**.
-C'est la version de base du jeu : une raquette, une balle et 8 briques à casser.
+Casse-briques de Noël réalisé en TP (BTS SIO) avec la bibliothèque de jeu **Phaser 3**.
+Il est pensé comme un **mini-jeu** : dans le jeu principal, on saute de toit en toit et
+on entre par une cheminée pour y jouer. Il marche aussi tout seul, en plein écran.
+
+## L'histoire
+
+Pirouette, le lutin du Père Noël, a voulu emballer les cadeaux avec sa magie… mais son
+sort a raté : les cadeaux flottent au plafond ! Il faut les toucher avec la boule magique
+pour qu'ils retombent sous le sapin. Pirouette raconte tout ça dans des bulles, au début,
+entre les niveaux et à la fin (un clic pour passer à la suite).
 
 ## Règles du jeu
 
-- Flèches **gauche / droite** : déplacer la raquette.
-- Chaque brique cassée rapporte **1 point**.
-- Toutes les briques cassées : **Gagné !**
-- La balle sort par le bas : **Perdu**.
-- **Espace** pour rejouer à la fin d'une partie.
+- La **souris** déplace le sucre d'orge (la raquette). Au doigt sur mobile.
+  Les flèches **gauche / droite** (ou **Q / D**) marchent aussi.
+- **Clic** (ou **Espace**) pour lancer la boule de Noël.
+- Chaque cadeau touché retombe sous le sapin. Tu as **3 boules**.
+- Dans le jeu principal, **Échap** fait remonter par la cheminée sans finir.
+- Le bouton en haut à droite (ou la touche **M**) coupe ou remet le son. Le choix est
+  gardé pour la prochaine fois.
 
-Le texte des briques vient de l'adresse `/tasks` (une API de tâches). Si cette API
-n'existe pas, le jeu affiche simplement « Tâche 1 » à « Tâche 8 » : c'est normal.
+### Les étoiles
+
+À la fin de chaque niveau, on gagne des étoiles : **3** sans perdre de boule, **2** avec
+une boule perdue, **1** au-delà. L'écran de fin montre les étoiles des 3 niveaux.
+
+### Les sons
+
+Tous les sons sont fabriqués dans le code avec Web Audio : aucun fichier audio à charger.
+Grelot quand la boule touche le sucre d'orge, une note de plus en plus aiguë à chaque
+cadeau ouvert, « pouf » des cadeaux piégés, grognement du Grignotin, petits bips de
+Pirouette quand il parle, fanfare de fin de niveau et de victoire. Comme le navigateur
+bloque le son jusqu'au premier clic, le jeu reste muet avant.
+
+### Les 3 niveaux
+
+| Niveau | Décor | Cadeaux |
+|---|---|---|
+| 1 · Le salon | Fenêtres enneigées et cheminée | 10 |
+| 2 · Sous le sapin | Grand sapin illuminé, cadeaux en forme de sapin | 10, dont 1 gros et 2 piégés |
+| 3 · La hotte du Père Noël | La nuit sur les toits, avec la neige | 15, dont 5 gros, 3 piégés et 1 Grignotin |
+
+Les **gros cadeaux violets** (avec une étoile) se touchent deux fois : le premier coup
+enlève l'emballage. La boule va un tout petit peu plus vite à chaque niveau.
+
+Les **cadeaux piégés** gigotent de temps en temps (c'est l'indice pour les repérer). Quand
+on les touche, ils font « Pouf ! » et lâchent un **morceau de charbon** : il ne faut pas
+l'attraper, sinon le sucre d'orge rapetisse pendant 8 secondes.
+
+Le **Grignotin** est un cadeau grognon déguisé en cadeau normal (Pirouette prévient
+qu'il y en a un au niveau 3). Au premier coup, il se réveille, ouvre une grande bouche,
+saute sous les autres cadeaux et se promène en crachant du charbon. Deux coups de plus
+le calment : il redevient un vrai cadeau et lâche toujours un bonus pour remercier.
+
+### Les bonus
+
+Un cadeau sur cinq lâche un bonus. Il faut l'attraper avec le sucre d'orge :
+
+| Bonus | Effet |
+|---|---|
+| Étoile dorée | Sucre d'orge plus grand pendant 10 secondes |
+| Flocon | Boule ralentie pendant 8 secondes |
+| Cœur | Une boule en plus (5 au maximum) |
+
+**Pirouette** passe de temps en temps en courant : si la boule le touche, il lance un bonus.
+
+Les noms sur les étiquettes des cadeaux viennent de l'adresse `/tasks` (une API de
+tâches). Si cette API n'existe pas, le jeu met des prénoms (« Léa », « Papy »…) : c'est
+normal, et l'erreur 404 sur `/tasks` dans la console aussi.
 
 ## Les fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `index.html` | La page : charge Phaser depuis Internet (CDN) puis le script du jeu. |
-| `casse-phaser.js` | Tout le jeu : la scène `CasseScene` et la configuration Phaser. |
+| `index.html` | La page plein écran : charge Phaser depuis Internet (CDN) puis les deux scripts. |
+| `casse-noel.js` | Tout le mini-jeu : la scène `CasseNoelScene`. Elle dessine elle-même ses images. |
+| `casse-phaser.js` | Lance le mini-jeu tout seul (taille, plein écran, noms venant de `/tasks`). |
 | `package.json` | Sert seulement à lancer un petit serveur web avec `npm start`. |
 
-Il n'y a **rien à installer** : Phaser est chargé depuis Internet par la page.
+Il n'y a **rien à installer** : Phaser est chargé depuis Internet par la page, et il n'y
+a aucune image à charger.
 
 ## Lancer le jeu
 
@@ -61,13 +119,58 @@ cd casse-briques-phaser
 npm start
 ```
 
+## Intégrer le mini-jeu dans le jeu des toits
+
+La scène `CasseNoelScene` (clé `"casse-noel"`) est faite pour être ajoutée telle quelle :
+
+- elle a **sa propre physique sans gravité**, même si le jeu principal en a une ;
+- elle **s'adapte à la taille du jeu** (tout est calculé à partir de 800 × 450) ;
+- les niveaux, les bonus et l'histoire se règlent en haut de `casse-noel.js`
+  (`NIVEAUX`, `BONUS`, `HISTOIRE_DEBUT`…) ;
+- elle **n'a aucun fichier à charger** : ses images sont dessinées au lancement.
+
+1. Charger `casse-noel.js` dans la page du jeu principal, avant le script du jeu.
+2. Ajouter la scène à la liste : `scene: [ScenesDesToits, CasseNoelScene]`.
+3. Quand le joueur entre dans une cheminée, mettre la scène des toits en pause et
+   lancer le mini-jeu en lui donnant la clé de la scène à reprendre :
+
+```js
+// Dans la scène des toits (ici sa clé est "toits")
+entrerDansLaCheminee() {
+    this.scene.pause();
+    this.scene.launch("casse-noel", { retour: "toits" });
+}
+
+create() {
+    // ...
+    // Appelé quand on remonte par la cheminée
+    this.events.on("resume", (sys, resultat) => {
+        // resultat = { gagne: true/false, cadeaux: 12, total: 35, niveau: 2,
+        //              etoiles: 5, etoilesParNiveau: [3, 2] }
+        if (resultat && resultat.gagne) this.score += 100;
+    });
+}
+```
+
+Options possibles dans `launch("casse-noel", { ... })`, toutes facultatives :
+
+| Option | Rôle | Par défaut |
+|---|---|---|
+| `retour` | Clé de la scène à reprendre à la fin. Sans elle, « Clic » relance une partie. | aucune |
+| `noms` | Liste des textes à écrire sur les étiquettes des cadeaux. | des prénoms |
+| `vies` | Nombre de boules au départ (5 au maximum). | `3` |
+| `histoire` | `false` pour ne pas afficher les bulles de Pirouette (utile après la 1re cheminée). | `true` |
+
 ## Ce que le TP fait travailler
 
-- Une **scène** Phaser (`class CasseScene extends Phaser.Scene`) avec `create()` (mise en place) et `update()` (appelée à chaque image).
+- Une **scène** Phaser (`class CasseNoelScene extends Phaser.Scene`) avec `init()` (options reçues), `create()` (mise en place) et `update()` (appelée à chaque image).
 - La **physique Arcade** : corps physiques, rebonds (`setBounce`), vitesse (`setVelocity`), murs du monde (`setBoundsCollision`).
 - Les **collisions** avec `this.physics.add.collider(...)` et une fonction appelée au contact.
-- Le **clavier** avec `createCursorKeys()`.
-- Un **groupe statique** pour les briques et une animation de disparition (`tweens`).
+- La **souris** (`pointermove`, `pointerdown`) et le **clavier** (`createCursorKeys()`).
+- Des **images dessinées en code** sur un canvas (`textures.createCanvas`) et des **particules** (confettis, braises).
+- Le **passage d'une scène à l'autre** : `scene.launch`, `scene.pause`, `scene.resume` avec un résultat.
+- Un **groupe statique** pour les cadeaux et des animations (`tweens`).
+- Des **sons fabriqués en code** avec Web Audio (oscillateurs, bruit blanc filtré).
 - Un appel **asynchrone** `fetch` avec `async / await` et `try / catch` (repli si l'API ne répond pas).
 
 ## Pistes pour la suite
